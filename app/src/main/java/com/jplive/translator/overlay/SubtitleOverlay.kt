@@ -28,7 +28,10 @@ import kotlin.math.abs
  */
 class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
 
-    private class Entry(val ja: String, val es: String)
+    /** refining = traducción rápida provisional, a la espera de la de alta precisión. */
+    private class Entry(val id: Long, val ja: String, var es: String, var refining: Boolean)
+
+    private var nextId = 1L
 
     private val wm = context.systemService<WindowManager>()
     private val main = Handler(Looper.getMainLooper())
@@ -111,15 +114,30 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    /** Añade una frase al historial. Debe llamarse en el hilo principal. */
-    fun addLine(japanese: String, spanish: String) {
-        if (root == null) return
-        history.addLast(Entry(japanese, spanish.ifBlank { "…" }))
+    /**
+     * Añade una frase al historial y devuelve su id (para refinarla luego).
+     * Debe llamarse en el hilo principal.
+     */
+    fun addLine(japanese: String, spanish: String, refining: Boolean = false): Long {
+        val id = nextId++
+        if (root == null) return id
+        history.addLast(Entry(id, japanese, spanish.ifBlank { "…" }, refining))
         val max = prefs.subtitleLines.coerceIn(1, MAX_LINES)
         while (history.size > max) history.removeFirst()
         infoText = null
         renderLines()
         updateVisibility()
+        main.removeCallbacks(autoHide)
+        main.postDelayed(autoHide, AUTO_HIDE_MS)
+        return id
+    }
+
+    /** Sustituye la traducción provisional por la de alta precisión (si la frase sigue visible). */
+    fun refineLine(id: Long, spanish: String?) {
+        val e = history.firstOrNull { it.id == id } ?: return
+        if (!spanish.isNullOrBlank()) e.es = spanish
+        e.refining = false
+        renderLines()
         main.removeCallbacks(autoHide)
         main.postDelayed(autoHide, AUTO_HIDE_MS)
     }
@@ -164,6 +182,11 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
             ja.text = e.ja
             ja.visibility = if (showJa && e.ja.isNotBlank()) View.VISIBLE else View.GONE
             es.text = e.es
+            if (e.refining) {
+                // Traducción rápida provisional: gris y en cursiva hasta que llegue la precisa.
+                es.setTypeface(es.typeface, android.graphics.Typeface.BOLD_ITALIC)
+                es.setTextColor(0xB3FFFFFF.toInt())
+            }
             // La frase más reciente resalta; las anteriores quedan atenuadas y algo más pequeñas.
             if (i != last) {
                 row.alpha = 0.6f

@@ -61,6 +61,16 @@ adb push ggml-small-q5_1.bin /sdcard/Android/data/com.jplive.translator/files/mo
 
 La app detecta automáticamente `ggml-small-q5_1.bin` (o cualquier `.bin` válido) en esa carpeta.
 
+## Traductor de alta precisión (opcional, recomendado)
+
+El **Modo precisión** usa **TranslateGemma 4B**, el modelo de traducción abierto de Google, ejecutado en el móvil con llama.cpp. También hace que Whisper sea más exhaustivo (ventana de audio completa, búsqueda por haces y frases de hasta 8 s).
+
+1. Descarga `translategemma-4b-it-Q4_K_M.gguf` (~2,5 GB) desde el repositorio `42ailab/TranslateGemma-4B-GGUF` de Hugging Face.
+2. En la app pulsa **Elegir** en "3c. Traductor preciso" y selecciónalo.
+3. Activa **Modo precisión**.
+
+En los subtítulos aparece primero la traducción rápida (gris y en cursiva). Unos segundos después se sustituye por la traducción precisa (blanca).
+
 ## Primer uso
 
 1. **Mostrar sobre otras apps:** pulsa Conceder y activa el permiso.

@@ -28,7 +28,7 @@ import com.jplive.translator.translate.TranslatorManager.ModelState
 import com.jplive.translator.util.AppState
 import com.jplive.translator.util.PermissionUtils
 import com.jplive.translator.util.Prefs
-import com.jplive.translator.whisper.WhisperModelStore
+import com.jplive.translator.util.ModelStore
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
@@ -39,7 +39,8 @@ class MainActivity : AppCompatActivity() {
     private val uiScope = MainScope()
     private val translator = TranslatorManager.get()
     private lateinit var prefs: Prefs
-    private lateinit var modelStore: WhisperModelStore
+    private lateinit var modelStore: ModelStore
+    private lateinit var llmStore: ModelStore
 
     private lateinit var statusOverlay: TextView
     private lateinit var statusAccessibility: TextView
@@ -53,12 +54,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchJpLine: CompoundButton
     private lateinit var textStatus: TextView
     private lateinit var btnWhisper: Button
+    private lateinit var statusLlm: TextView
+    private lateinit var labelLlm: TextView
+    private lateinit var btnLlm: Button
 
     /** Evita que los cambios programáticos de los interruptores disparen acciones. */
     private var syncing = false
     private var pendingOcr = false
     private var pendingAudio = false
     private var importing = false
+    /** A qué modelo va el archivo elegido en el selector. */
+    private var pickingLlm = false
 
     // ---------------------------------------------------------------- launchers
 
@@ -86,7 +92,7 @@ class MainActivity : AppCompatActivity() {
 
     private val modelPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            if (uri != null) importModel(uri)
+            if (uri != null) importModel(uri, if (pickingLlm) llmStore else modelStore)
         }
 
     // ---------------------------------------------------------------- ciclo de vida
@@ -96,7 +102,8 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
-        modelStore = WhisperModelStore(this)
+        modelStore = ModelStore.whisper(this)
+        llmStore = ModelStore.translator(this)
 
         val root = requireViewById<android.view.View>(R.id.root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -117,6 +124,9 @@ class MainActivity : AppCompatActivity() {
         switchJpLine = requireViewById(R.id.switchJpLine)
         textStatus = requireViewById(R.id.textStatus)
         btnWhisper = requireViewById(R.id.btnWhisper)
+        statusLlm = requireViewById(R.id.statusLlm)
+        labelLlm = requireViewById(R.id.labelLlm)
+        btnLlm = requireViewById(R.id.btnLlm)
 
         requireViewById<Button>(R.id.btnOverlay).setOnClickListener { openOverlaySettings() }
         requireViewById<Button>(R.id.btnAccessibility).setOnClickListener {
@@ -128,7 +138,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnWhisper.setOnClickListener {
-            if (!importing) modelPicker.launch(arrayOf("*/*"))
+            if (!importing) {
+                pickingLlm = false
+                modelPicker.launch(arrayOf("*/*"))
+            }
+        }
+        btnLlm.setOnClickListener {
+            if (!importing) {
+                pickingLlm = true
+                modelPicker.launch(arrayOf("*/*"))
+            }
+        }
+        val switchPrecision = requireViewById<CompoundButton>(R.id.switchPrecision)
+        switchPrecision.isChecked = prefs.precisionMode
+        switchPrecision.setOnCheckedChangeListener { _, checked ->
+            prefs.precisionMode = checked
+            if (AppState.audioActive.value) toast("Se aplicará al reactivar el Modo 2")
         }
         requireViewById<Button>(R.id.btnAudio).setOnClickListener { requestRuntimePermissions() }
         requireViewById<Button>(R.id.btnStop).setOnClickListener {
@@ -263,14 +288,17 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun importModel(uri: Uri) {
+    private fun importModel(uri: Uri, store: ModelStore) {
         importing = true
         btnWhisper.isEnabled = false
-        labelWhisper.text = "3b. Copiando modelo… (puede tardar)"
+        btnLlm.isEnabled = false
+        val label = if (store === llmStore) labelLlm else labelWhisper
+        label.text = "Copiando modelo… (puede tardar unos minutos)"
         uiScope.launch {
-            val result = modelStore.importFrom(uri)
+            val result = store.importFrom(uri)
             importing = false
             btnWhisper.isEnabled = true
+            btnLlm.isEnabled = true
             result.onSuccess { toast("Modelo listo: ${it.displayName}") }
                 .onFailure { toast(it.message ?: "No se pudo importar el modelo") }
             refreshStatus()
@@ -313,6 +341,13 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "3b. Modelo Whisper (.bin) no encontrado"
             }
+            val llmModel = llmStore.find()
+            setStatus(statusLlm, llmModel != null)
+            labelLlm.text = if (llmModel != null) {
+                "3c. Traductor preciso: ${llmModel.displayName} (${llmModel.sizeMb} MB)"
+            } else {
+                "3c. Traductor preciso (.gguf, opcional)"
+            }
         }
 
         val ext = modelStore.externalDir?.absolutePath ?: "(no disponible)"
@@ -321,7 +356,7 @@ class MainActivity : AppCompatActivity() {
             append(if (running) "Servicio: activo" else "Servicio: detenido")
             if (running && AppState.paused.value) append(" (en pausa)")
             append("\n\nTambién puedes copiar el modelo por USB a:\n")
-            append(ext).append('/').append(WhisperModelStore.PREFERRED_NAME)
+            append(ext).append('/').append(ModelStore.WHISPER.preferredName)
         }
     }
 

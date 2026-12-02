@@ -89,7 +89,7 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeInit(
 JNIEXPORT jbyteArray JNICALL
 Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
         JNIEnv *env, jobject /*thiz*/, jlong handle, jfloatArray jSamples,
-        jint nThreads, jint audioCtx, jfloat noSpeechThreshold, jstring jPrompt) {
+        jint nThreads, jint audioCtx, jfloat noSpeechThreshold, jstring jPrompt, jboolean precise) {
     auto *w = reinterpret_cast<JniWhisper *>(handle);
     if (w == nullptr || w->ctx == nullptr || jSamples == nullptr) {
         return to_jbytes(env, "");
@@ -114,7 +114,12 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
     std::lock_guard<std::mutex> lock(w->mutex);
     w->abort.store(false);
 
-    whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    // Modo precisión: búsqueda por haces (compara varias hipótesis) en vez de voraz.
+    whisper_full_params p = whisper_full_default_params(
+            precise ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    if (precise) {
+        p.beam_search.beam_size = 4;
+    }
     p.n_threads        = std::max(1, static_cast<int>(nThreads));
     p.language         = "ja";
     p.translate        = false;

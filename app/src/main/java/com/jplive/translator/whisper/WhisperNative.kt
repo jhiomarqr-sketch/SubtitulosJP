@@ -3,7 +3,7 @@ package com.jplive.translator.whisper
 /** Declaraciones JNI implementadas en app/src/main/cpp/whisper_jni.cpp */
 object WhisperNative {
     init {
-        System.loadLibrary("jplive_whisper")
+        System.loadLibrary("jplive_native")
     }
 
     /** Carga un modelo ggml. Devuelve 0 si falla. */
@@ -16,7 +16,8 @@ object WhisperNative {
         threads: Int,
         audioCtx: Int,
         noSpeechThreshold: Float,
-        prompt: String?
+        prompt: String?,
+        precise: Boolean
     ): ByteArray
 
     /** Pide abortar la transcripción en curso (no bloquea). */

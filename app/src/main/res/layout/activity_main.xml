@@ -73,6 +73,13 @@
                     <Button android:id="@+id/btnWhisper" style="@style/PermButton" android:text="Elegir" />
                 </LinearLayout>
 
+                <!-- 3c. Traductor de alta precisión (TranslateGemma) -->
+                <LinearLayout style="@style/PermRow">
+                    <TextView android:id="@+id/statusLlm" style="@style/PermStatus" />
+                    <TextView android:id="@+id/labelLlm" style="@style/PermLabel" android:text="3c. Traductor preciso (.gguf, opcional)" />
+                    <Button android:id="@+id/btnLlm" style="@style/PermButton" android:text="Elegir" />
+                </LinearLayout>
+
                 <!-- Extra: audio + notificaciones -->
                 <LinearLayout style="@style/PermRow">
                     <TextView android:id="@+id/statusAudio" style="@style/PermStatus" />
@@ -113,6 +120,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Modo 2 · Subtítulos de audio interno" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchPrecision"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Modo precisión (más lento, traduce mejor)" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchJpLine"

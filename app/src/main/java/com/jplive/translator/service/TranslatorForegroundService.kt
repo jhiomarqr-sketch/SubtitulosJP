@@ -33,7 +33,8 @@ import com.jplive.translator.util.AppState
 import com.jplive.translator.util.PermissionUtils
 import com.jplive.translator.util.Prefs
 import com.jplive.translator.whisper.WhisperEngine
-import com.jplive.translator.whisper.WhisperModelStore
+import com.jplive.translator.translate.LlmTranslator
+import com.jplive.translator.util.ModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,6 +70,7 @@ class TranslatorForegroundService : Service() {
     private var ocrEventsJob: Job? = null
 
     private var whisper: WhisperEngine? = null
+    private var llm: LlmTranslator? = null
     private var audio: AudioSubtitlePipeline? = null
     private var audioLoadJob: Job? = null
 
@@ -261,7 +263,7 @@ class TranslatorForegroundService : Service() {
             wantAudio = false
             return
         }
-        val model = WhisperModelStore(this).find()
+        val model = ModelStore.whisper(this).find()
         if (model == null) {
             toast("No hay modelo de Whisper (.bin). Elígelo en la app.")
             wantAudio = false
@@ -289,7 +291,30 @@ class TranslatorForegroundService : Service() {
                 return@launch
             }
             whisper = loaded
-            val pipeline = AudioSubtitlePipeline(scope, mp, loaded, translator, subs) { msg ->
+
+            // Modo precisión: cargar además TranslateGemma (si el .gguf está disponible).
+            val precise = prefs.precisionMode
+            var llmEngine: LlmTranslator? = null
+            if (precise) {
+                val llmModel = ModelStore.translator(this@TranslatorForegroundService).find()
+                if (llmModel == null) {
+                    toast("Modo precisión sin traductor .gguf: se usa la traducción rápida")
+                } else {
+                    subs.setInfo("Cargando traductor de alta precisión…")
+                    llmEngine = llm ?: withContext(NonCancellable) { LlmTranslator.load(llmModel.file) }
+                    if (llmEngine == null) {
+                        toast("No se pudo cargar el traductor .gguf (¿memoria insuficiente?)")
+                    } else if (!isActive || !wantAudio || released) {
+                        if (llmEngine !== llm) closeLlmAsync(llmEngine)
+                        return@launch
+                    }
+                    llm = llmEngine
+                }
+            }
+
+            val pipeline = AudioSubtitlePipeline(
+                scope, mp, loaded, llmEngine, translator, subs, precise
+            ) { msg ->
                 toast(msg)
                 disableAudio()
                 updateNotification()
@@ -322,9 +347,16 @@ class TranslatorForegroundService : Service() {
     }
 
     private fun releaseWhisperAsync() {
+        llm?.let { closeLlmAsync(it) }
+        llm = null
         val engine = whisper ?: return
         whisper = null
         closeEngineAsync(engine)
+    }
+
+    private fun closeLlmAsync(engine: LlmTranslator) {
+        engine.abort()
+        (application as JpLiveApp).appScope.launch(Dispatchers.IO) { engine.close() }
     }
 
     private fun closeEngineAsync(engine: WhisperEngine) {

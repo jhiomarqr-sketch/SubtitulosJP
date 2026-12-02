@@ -22,19 +22,20 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
     /**
      * Transcribe un segmento de audio PCM float (16 kHz mono) a texto japonés.
      * @param context frase(s) anteriores: Whisper las usa como pista de vocabulario.
+     * @param precise ventana de audio completa + búsqueda por haces (más lento, más exacto).
      */
-    suspend fun transcribe(pcm: FloatArray, context: String? = null): String = withContext(Dispatchers.Default) {
+    suspend fun transcribe(pcm: FloatArray, context: String? = null, precise: Boolean = false): String = withContext(Dispatchers.Default) {
         if (closed.get()) return@withContext ""
         // whisper.cpp necesita al menos ~1 s de audio: se rellena con silencio.
         val input = if (pcm.size < MIN_SAMPLES) pcm.copyOf(MIN_SAMPLES) else pcm
         // audio_ctx proporcional a la duración: acelera mucho el encoder
         // (1500 = ventana completa de 30 s).
         val seconds = input.size / 16_000.0
-        val audioCtx = (ceil(seconds * 50.0).toInt() + 64).coerceIn(MIN_AUDIO_CTX, 1500)
+        val audioCtx = if (precise) 0 else (ceil(seconds * 50.0).toInt() + 64).coerceIn(MIN_AUDIO_CTX, 1500)
 
         lock.withLock {
             if (closed.get() || handle == 0L) return@withContext ""
-            val bytes = WhisperNative.nativeTranscribe(handle, input, threads, audioCtx, NO_SPEECH_THOLD, context?.takeLast(MAX_PROMPT_CHARS))
+            val bytes = WhisperNative.nativeTranscribe(handle, input, threads, audioCtx, NO_SPEECH_THOLD, context?.takeLast(MAX_PROMPT_CHARS), precise)
             WhisperTextFilter.clean(String(bytes, Charsets.UTF_8))
         }
     }

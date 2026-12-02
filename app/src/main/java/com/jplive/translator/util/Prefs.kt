@@ -20,6 +20,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_SUB_LINES, 4)
         set(v) = sp.edit().putInt(KEY_SUB_LINES, v).apply()
 
+    /** Modo precisión: Whisper más exhaustivo + TranslateGemma (más lento, más exacto). */
+    var precisionMode: Boolean
+        get() = sp.getBoolean(KEY_PRECISION, true)
+        set(v) = sp.edit().putBoolean(KEY_PRECISION, v).apply()
+
     var bubbleX: Int
         get() = sp.getInt(KEY_BUBBLE_X, 0)
         set(v) = sp.edit().putInt(KEY_BUBBLE_X, v).apply()
@@ -32,6 +37,7 @@ class Prefs(context: Context) {
         const val KEY_JP_LINE = "show_jp_line"
         const val KEY_SUB_BOTTOM = "subtitle_bottom"
         const val KEY_SUB_LINES = "subtitle_lines"
+        const val KEY_PRECISION = "precision_mode"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
     }

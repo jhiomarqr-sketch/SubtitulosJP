@@ -18,12 +18,18 @@ import kotlin.math.sqrt
  * Trabaja con tramas de 20 ms (320 muestras a 16 kHz). No es thread-safe:
  * llamarlo siempre desde el mismo hilo de captura.
  */
-class VoiceSegmenter(private val onSegment: (FloatArray) -> Unit) {
+class VoiceSegmenter(
+    maxSegmentMs: Int = 5000,
+    private val onSegment: (FloatArray) -> Unit
+) {
+    // Frases más largas = más contexto para Whisper y el traductor (modo precisión: 8 s).
+    private val maxFrames = (maxSegmentMs / FRAME_MS).coerceAtLeast(MIN_FRAMES + 10)
+
 
     private class Frame(val pcm: FloatArray, val rms: Float)
 
     private val preRoll = ArrayDeque<Frame>()
-    private val frames = ArrayList<Frame>(MAX_FRAMES + 8)
+    private val frames = ArrayList<Frame>(maxFrames + 8)
     private var inSegment = false
     private var onsetCount = 0
     private var silenceRun = 0
@@ -93,7 +99,7 @@ class VoiceSegmenter(private val onSegment: (FloatArray) -> Unit) {
 
         val len = frames.size
         when {
-            len >= MAX_FRAMES -> cutAtQuietestPoint()
+            len >= maxFrames -> cutAtQuietestPoint()
             silenceRun >= END_SILENCE_FRAMES && len >= MIN_FRAMES -> {
                 emit(len - (silenceRun - TAIL_KEEP_FRAMES).coerceAtLeast(0))
                 endSegment()
@@ -151,7 +157,6 @@ class VoiceSegmenter(private val onSegment: (FloatArray) -> Unit) {
         const val FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS / 1000      // 320
 
         private const val MIN_FRAMES = 1500 / FRAME_MS                // 1.5 s
-        private const val MAX_FRAMES = 5000 / FRAME_MS                // 5 s
         private const val END_SILENCE_FRAMES = 450 / FRAME_MS + 1     // ~450 ms
         private const val MAX_WAIT_SILENCE_FRAMES = 1000 / FRAME_MS   // 1 s
         private const val MIN_SPEECH_FRAMES = 300 / FRAME_MS          // 300 ms
