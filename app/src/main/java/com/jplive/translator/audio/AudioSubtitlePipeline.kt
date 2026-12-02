@@ -95,7 +95,17 @@ class AudioSubtitlePipeline(
     }
 
     private suspend fun asrLoop() {
-        for (pcm in segments) {
+        for (first in segments) {
+            // Si hay frases esperando, se transcriben JUNTAS en una sola pasada (hasta ~10 s):
+            // menos sobrecarga por llamada, más contexto y la cola se vacía mucho antes.
+            var merged = 1
+            var pcm = first
+            while (pcm.size < MERGE_MAX_SAMPLES) {
+                val next = segments.tryReceive().getOrNull() ?: break
+                pcm = concat(pcm, next)
+                merged++
+                pending.decrementAndGet()
+            }
             if (AppState.paused.value) {
                 publishPending(pending.decrementAndGet())
                 continue
@@ -187,6 +197,15 @@ class AudioSubtitlePipeline(
         }
     }
 
+    private fun concat(a: FloatArray, b: FloatArray): FloatArray {
+        // 150 ms de silencio entre frases para que Whisper note la pausa.
+        val gap = VadConfig.SAMPLE_RATE * 150 / 1000
+        val out = FloatArray(a.size + gap + b.size)
+        System.arraycopy(a, 0, out, 0, a.size)
+        System.arraycopy(b, 0, out, a.size + gap, b.size)
+        return out
+    }
+
     private fun trackSpeed(asrSec: Float, audioSec: Float) {
         if (audioSec <= 0.3f) return
         val r = asrSec / audioSec
@@ -238,6 +257,7 @@ class AudioSubtitlePipeline(
         const val TAG = "AudioSubtitles"
         const val QUEUE_CAPACITY = 8
         const val DROP_SHORT_BACKLOG = 4
+        const val MERGE_MAX_SAMPLES = VadConfig.SAMPLE_RATE * 10
         const val MAX_REFINE_BACKLOG = 3
     }
 }

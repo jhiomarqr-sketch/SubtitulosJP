@@ -65,7 +65,7 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeInit(
 
     whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = false;
-    cparams.flash_attn = false;
+    cparams.flash_attn = true;   // atención más rápida y con menos memoria en CPU
 
     whisper_context *ctx = whisper_init_from_file_with_params(path, cparams);
     env->ReleaseStringUTFChars(jModelPath, path);
@@ -134,7 +134,14 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
     p.suppress_blank   = true;
     p.suppress_nst     = true;
     p.temperature      = 0.0f;
-    p.temperature_inc  = 0.2f;
+    // Sin "temperature fallback" en modo rápido: evita re-decodificar 2–5 veces la
+    // misma frase cuando hay música o ruido (era la principal causa de picos de lentitud).
+    p.temperature_inc  = precise ? 0.2f : 0.0f;
+    // Límite de tokens según la duración: corta los bucles de alucinación (~10 tokens/s de habla).
+    {
+        const float secs = (float) pcm.size() / 16000.0f;
+        p.max_tokens = std::min(224, std::max(32, (int) (secs * 15.0f) + 16));
+    }
     p.greedy.best_of   = 1;
     p.audio_ctx        = std::max(0, static_cast<int>(audioCtx));
     p.no_speech_thold  = noSpeechThreshold;
