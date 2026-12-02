@@ -19,8 +19,11 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
     private val closed = AtomicBoolean(false)
     private val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 
-    /** Transcribe un segmento de audio PCM float (16 kHz mono) a texto japonés. */
-    suspend fun transcribe(pcm: FloatArray): String = withContext(Dispatchers.Default) {
+    /**
+     * Transcribe un segmento de audio PCM float (16 kHz mono) a texto japonés.
+     * @param context frase(s) anteriores: Whisper las usa como pista de vocabulario.
+     */
+    suspend fun transcribe(pcm: FloatArray, context: String? = null): String = withContext(Dispatchers.Default) {
         if (closed.get()) return@withContext ""
         // whisper.cpp necesita al menos ~1 s de audio: se rellena con silencio.
         val input = if (pcm.size < MIN_SAMPLES) pcm.copyOf(MIN_SAMPLES) else pcm
@@ -31,7 +34,7 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
 
         lock.withLock {
             if (closed.get() || handle == 0L) return@withContext ""
-            val bytes = WhisperNative.nativeTranscribe(handle, input, threads, audioCtx, NO_SPEECH_THOLD)
+            val bytes = WhisperNative.nativeTranscribe(handle, input, threads, audioCtx, NO_SPEECH_THOLD, context?.takeLast(MAX_PROMPT_CHARS))
             WhisperTextFilter.clean(String(bytes, Charsets.UTF_8))
         }
     }
@@ -58,6 +61,7 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
         private const val MIN_SAMPLES = 16_000 + 1_600 // 1.1 s
         private const val MIN_AUDIO_CTX = 384
         private const val NO_SPEECH_THOLD = 0.6f
+        private const val MAX_PROMPT_CHARS = 60
 
         /** Carga el modelo (operación lenta: 1–5 s). Devuelve null si falla. */
         suspend fun load(model: File): WhisperEngine? = withContext(Dispatchers.IO) {

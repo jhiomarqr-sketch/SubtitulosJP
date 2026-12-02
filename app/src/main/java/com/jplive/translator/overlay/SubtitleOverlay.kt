@@ -1,53 +1,71 @@
 package com.jplive.translator.overlay
 
-import com.jplive.translator.util.systemService
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
 import com.jplive.translator.R
 import com.jplive.translator.util.Prefs
 import com.jplive.translator.util.ScreenMetrics
+import com.jplive.translator.util.systemService
 import kotlin.math.abs
 
 /**
- * Ventana flotante tipo subtítulo de cine, arrastrable verticalmente.
- * Fondo #CC000000 con esquinas redondeadas, texto blanco con sombra
- * y línea superior opcional con la transcripción japonesa.
+ * Ventana flotante tipo subtítulo de cine con HISTORIAL de frases:
+ * muestra las últimas N líneas (la más reciente abajo, las anteriores atenuadas),
+ * así no se pierde ninguna frase aunque la transcripción vaya con retraso.
+ *
+ * Anclada por abajo: al llegar más líneas crece hacia arriba, como un chat.
+ * Arrastrable verticalmente.
  */
 class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
 
+    private class Entry(val ja: String, val es: String)
+
     private val wm = context.systemService<WindowManager>()
     private val main = Handler(Looper.getMainLooper())
+    private val inflater = LayoutInflater.from(context)
+    private val history = ArrayDeque<Entry>()
+
     private var root: View? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var jaView: TextView? = null
-    private var esView: TextView? = null
-    private val autoHide = Runnable { root?.visibility = View.GONE }
+    private var linesBox: ViewGroup? = null
+    private var statusView: TextView? = null
+    private var infoText: String? = null
+    private var pending = 0
+
+    private val autoHide = Runnable {
+        history.clear()
+        renderLines()
+        updateVisibility()
+    }
 
     @SuppressLint("InflateParams", "ClickableViewAccessibility")
     fun attach() {
         if (root != null) return
         val screen = ScreenMetrics.real(context)
-        val v = LayoutInflater.from(context).inflate(R.layout.overlay_subtitle, null)
+        val v = inflater.inflate(R.layout.overlay_subtitle, null)
         val width = (minOf(screen.width, screen.height) * 0.94f).toInt()
             .coerceAtLeast((screen.width * 0.6f).toInt())
         val p = OverlayParams.touchableFloating(width, WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
             x = (screen.width - width) / 2
-            y = prefs.subtitleY.takeIf { it >= 0 } ?: (screen.height * 0.72f).toInt()
+            // y = distancia desde el borde inferior de la pantalla
+            y = prefs.subtitleBottom.takeIf { it >= 0 } ?: (screen.height * 0.12f).toInt()
             title = "JPLive-Subtitles"
         }
-        jaView = v.requireViewById(R.id.subtitleJa)
-        esView = v.requireViewById(R.id.subtitleEs)
+        linesBox = v.requireViewById(R.id.subtitleLines)
+        statusView = v.requireViewById(R.id.subtitleStatus)
         v.visibility = View.GONE
 
-        // Arrastre vertical.
+        // Arrastre vertical (hacia arriba = y mayor, porque y se mide desde abajo).
         var startRawY = 0f
         var startY = 0
         v.setOnTouchListener { view, ev ->
@@ -59,12 +77,12 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val maxY = ScreenMetrics.real(context).height - view.height
-                    p.y = (startY + (ev.rawY - startRawY).toInt()).coerceIn(0, maxY.coerceAtLeast(0))
+                    p.y = (startY - (ev.rawY - startRawY).toInt()).coerceIn(0, maxY.coerceAtLeast(0))
                     safeUpdate(view, p)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (abs(ev.rawY - startRawY) > 4f) prefs.subtitleY = p.y
+                    if (abs(ev.rawY - startRawY) > 4f) prefs.subtitleBottom = p.y
                     true
                 }
                 else -> false
@@ -74,7 +92,6 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
         try {
             wm.addView(v, p)
             root = v
-            params = p
         } catch (e: Exception) {
             Log.e(TAG, "No se pudo añadir la ventana de subtítulos", e)
         }
@@ -82,11 +99,11 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
 
     fun detach() {
         main.removeCallbacks(autoHide)
+        history.clear()
         val v = root ?: return
         root = null
-        params = null
-        jaView = null
-        esView = null
+        linesBox = null
+        statusView = null
         try {
             wm.removeViewImmediate(v)
         } catch (e: Exception) {
@@ -94,27 +111,83 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    /** Muestra una nueva línea de subtítulos. Debe llamarse en el hilo principal. */
-    fun show(japanese: String, spanish: String) {
-        val v = root ?: return
-        val showJa = prefs.showJapaneseLine && japanese.isNotBlank()
-        jaView?.text = japanese
-        jaView?.visibility = if (showJa) View.VISIBLE else View.GONE
-        esView?.text = spanish.ifBlank { "…" }
-        v.visibility = View.VISIBLE
+    /** Añade una frase al historial. Debe llamarse en el hilo principal. */
+    fun addLine(japanese: String, spanish: String) {
+        if (root == null) return
+        history.addLast(Entry(japanese, spanish.ifBlank { "…" }))
+        val max = prefs.subtitleLines.coerceIn(1, MAX_LINES)
+        while (history.size > max) history.removeFirst()
+        infoText = null
+        renderLines()
+        updateVisibility()
         main.removeCallbacks(autoHide)
-        val ms = (AUTO_HIDE_BASE_MS + spanish.length * 45L).coerceAtMost(12_000L)
-        main.postDelayed(autoHide, ms)
+        main.postDelayed(autoHide, AUTO_HIDE_MS)
+    }
+
+    /** Mensaje informativo pequeño (p. ej. "Cargando Whisper…"). null = ocultar. */
+    fun setInfo(text: String?) {
+        infoText = text
+        updateStatus()
+        updateVisibility()
+    }
+
+    /** Número de frases detectadas que aún se están transcribiendo/traduciendo. */
+    fun setPending(count: Int) {
+        pending = count
+        updateStatus()
+        updateVisibility()
     }
 
     fun clear() {
         main.removeCallbacks(autoHide)
-        root?.visibility = View.GONE
+        history.clear()
+        pending = 0
+        renderLines()
+        updateStatus()
+        updateVisibility()
     }
 
     /** Oculta (sin perder el texto) durante la captura OCR. */
     fun setHiddenForCapture(hidden: Boolean) {
         root?.alpha = if (hidden) 0f else 1f
+    }
+
+    private fun renderLines() {
+        val box = linesBox ?: return
+        box.removeAllViews()
+        val showJa = prefs.showJapaneseLine
+        val last = history.size - 1
+        history.forEachIndexed { i, e ->
+            val row = inflater.inflate(R.layout.item_subtitle_line, box, false)
+            val ja = row.requireViewById<TextView>(R.id.lineJa)
+            val es = row.requireViewById<TextView>(R.id.lineEs)
+            ja.text = e.ja
+            ja.visibility = if (showJa && e.ja.isNotBlank()) View.VISIBLE else View.GONE
+            es.text = e.es
+            // La frase más reciente resalta; las anteriores quedan atenuadas y algo más pequeñas.
+            if (i != last) {
+                row.alpha = 0.6f
+                es.textSize = 15f
+            }
+            box.addView(row)
+        }
+    }
+
+    private fun updateStatus() {
+        val sv = statusView ?: return
+        val text = when {
+            pending > 0 -> if (pending == 1) "🎧 Transcribiendo…" else "🎧 Transcribiendo… ($pending en cola)"
+            else -> infoText
+        }
+        sv.text = text.orEmpty()
+        sv.gravity = if (history.isEmpty()) Gravity.CENTER else Gravity.END
+        sv.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun updateVisibility() {
+        val v = root ?: return
+        val hasStatus = statusView?.visibility == View.VISIBLE
+        v.visibility = if (history.isNotEmpty() || hasStatus) View.VISIBLE else View.GONE
     }
 
     private fun safeUpdate(view: View, p: WindowManager.LayoutParams) {
@@ -125,8 +198,9 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
         }
     }
 
-    private companion object {
-        const val TAG = "SubtitleOverlay"
-        const val AUTO_HIDE_BASE_MS = 4_000L
+    companion object {
+        private const val TAG = "SubtitleOverlay"
+        const val MAX_LINES = 6
+        private const val AUTO_HIDE_MS = 15_000L
     }
 }

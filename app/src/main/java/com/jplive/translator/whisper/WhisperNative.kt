@@ -15,7 +15,8 @@ object WhisperNative {
         samples: FloatArray,
         threads: Int,
         audioCtx: Int,
-        noSpeechThreshold: Float
+        noSpeechThreshold: Float,
+        prompt: String?
     ): ByteArray
 
     /** Pide abortar la transcripción en curso (no bloquea). */

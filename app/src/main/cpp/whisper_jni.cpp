@@ -89,7 +89,7 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeInit(
 JNIEXPORT jbyteArray JNICALL
 Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
         JNIEnv *env, jobject /*thiz*/, jlong handle, jfloatArray jSamples,
-        jint nThreads, jint audioCtx, jfloat noSpeechThreshold) {
+        jint nThreads, jint audioCtx, jfloat noSpeechThreshold, jstring jPrompt) {
     auto *w = reinterpret_cast<JniWhisper *>(handle);
     if (w == nullptr || w->ctx == nullptr || jSamples == nullptr) {
         return to_jbytes(env, "");
@@ -100,6 +100,16 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
 
     std::vector<float> pcm(static_cast<size_t>(n));
     env->GetFloatArrayRegion(jSamples, 0, n, pcm.data());
+
+    // Texto previo como contexto (mejora nombres, kanji y continuidad entre frases).
+    std::string prompt;
+    if (jPrompt != nullptr) {
+        const char *cp = env->GetStringUTFChars(jPrompt, nullptr);
+        if (cp != nullptr) {
+            prompt = cp;
+            env->ReleaseStringUTFChars(jPrompt, cp);
+        }
+    }
 
     std::lock_guard<std::mutex> lock(w->mutex);
     w->abort.store(false);
@@ -123,6 +133,8 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
     p.greedy.best_of   = 1;
     p.audio_ctx        = std::max(0, static_cast<int>(audioCtx));
     p.no_speech_thold  = noSpeechThreshold;
+    p.initial_prompt   = prompt.empty() ? nullptr : prompt.c_str();
+    p.carry_initial_prompt = false;
     p.abort_callback   = abort_cb;
     p.abort_callback_user_data = w;
 

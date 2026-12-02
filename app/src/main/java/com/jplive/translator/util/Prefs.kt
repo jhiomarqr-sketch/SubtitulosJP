@@ -10,10 +10,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_JP_LINE, true)
         set(v) = sp.edit().putBoolean(KEY_JP_LINE, v).apply()
 
-    /** Posición vertical (px desde arriba) de la ventana de subtítulos. -1 = por defecto. */
-    var subtitleY: Int
-        get() = sp.getInt(KEY_SUB_Y, -1)
-        set(v) = sp.edit().putInt(KEY_SUB_Y, v).apply()
+    /** Distancia (px) desde el borde inferior de la ventana de subtítulos. -1 = por defecto. */
+    var subtitleBottom: Int
+        get() = sp.getInt(KEY_SUB_BOTTOM, -1)
+        set(v) = sp.edit().putInt(KEY_SUB_BOTTOM, v).apply()
+
+    /** Cuántas frases recientes muestra la ventana de subtítulos (1–6). */
+    var subtitleLines: Int
+        get() = sp.getInt(KEY_SUB_LINES, 4)
+        set(v) = sp.edit().putInt(KEY_SUB_LINES, v).apply()
 
     var bubbleX: Int
         get() = sp.getInt(KEY_BUBBLE_X, 0)
@@ -25,7 +30,8 @@ class Prefs(context: Context) {
 
     private companion object {
         const val KEY_JP_LINE = "show_jp_line"
-        const val KEY_SUB_Y = "subtitle_y"
+        const val KEY_SUB_BOTTOM = "subtitle_bottom"
+        const val KEY_SUB_LINES = "subtitle_lines"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
     }

@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.CompoundButton
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -136,6 +137,20 @@ class MainActivity : AppCompatActivity() {
 
         switchJpLine.isChecked = prefs.showJapaneseLine
         switchJpLine.setOnCheckedChangeListener { _, checked -> prefs.showJapaneseLine = checked }
+
+        val labelLines = requireViewById<TextView>(R.id.labelLines)
+        val seekLines = requireViewById<SeekBar>(R.id.seekLines)
+        fun showLines(n: Int) { labelLines.text = "Frases visibles en los subtítulos: $n" }
+        seekLines.progress = prefs.subtitleLines.coerceIn(1, 6) - 1
+        showLines(seekLines.progress + 1)
+        seekLines.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                prefs.subtitleLines = progress + 1
+                showLines(progress + 1)
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        })
 
         val listener = CompoundButton.OnCheckedChangeListener { _, _ ->
             if (!syncing) onModesChanged()

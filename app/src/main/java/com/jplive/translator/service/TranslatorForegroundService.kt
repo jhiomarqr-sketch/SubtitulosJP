@@ -271,14 +271,14 @@ class TranslatorForegroundService : Service() {
             it.attach()
             subtitleOverlay = it
         }
-        subs.show("", "Cargando Whisper (${model.displayName})…")
+        subs.setInfo("Cargando Whisper (${model.displayName})…")
         AppState.audioActive.value = true
 
         audioLoadJob = scope.launch {
             // NonCancellable: si se cancela durante la carga, el motor se libera abajo (sin fugas nativas).
             val loaded = whisper ?: withContext(NonCancellable) { WhisperEngine.load(model.file) }
             if (loaded == null) {
-                subs.show("", "No se pudo cargar el modelo de Whisper")
+                subs.setInfo("No se pudo cargar el modelo de Whisper")
                 AppState.lastMessage.value = "Modelo de Whisper inválido o sin memoria suficiente"
                 AppState.audioActive.value = false
                 wantAudio = false
@@ -296,7 +296,7 @@ class TranslatorForegroundService : Service() {
             }
             if (startPipeline(pipeline)) {
                 audio = pipeline
-                subs.show("", "Escuchando audio interno…")
+                subs.setInfo("Escuchando audio interno…")
             } else {
                 disableAudio()
             }

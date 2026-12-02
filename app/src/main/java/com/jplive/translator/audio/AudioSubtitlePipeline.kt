@@ -1,6 +1,8 @@
 package com.jplive.translator.audio
 
 import android.Manifest
+import android.media.projection.MediaProjection
+import java.util.concurrent.atomic.AtomicInteger
 import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.jplive.translator.overlay.SubtitleOverlay
@@ -11,11 +13,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.media.projection.MediaProjection
 
 /**
  * Módulo B: audio interno → VAD → whisper.cpp (ja) → ML Kit (ja→es) → subtítulo.
@@ -32,8 +32,14 @@ class AudioSubtitlePipeline(
     private val onFatalError: (String) -> Unit
 ) {
     private val capture = InternalAudioCapture(projection)
-    private val segments = Channel<FloatArray>(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private val segmenter = VoiceSegmenter { pcm -> segments.trySend(pcm) }
+    // Cola amplia: ninguna frase se descarta aunque Whisper vaya con retraso
+    // (solo si se acumulan más de 8, señal de que el móvil no da abasto).
+    private val segments = Channel<FloatArray>(capacity = QUEUE_CAPACITY)
+    private val pending = AtomicInteger(0)
+    private val segmenter = VoiceSegmenter { pcm ->
+        if (segments.trySend(pcm).isSuccess) publishPending(pending.incrementAndGet())
+    }
+    private var lastJapanese = ""
     private var captureJob: Job? = null
     private var workerJob: Job? = null
 
@@ -60,20 +66,37 @@ class AudioSubtitlePipeline(
         }
         workerJob = scope.launch(Dispatchers.Default) {
             for (pcm in segments) {
-                if (AppState.paused.value) continue
+                if (AppState.paused.value) {
+                    publishPending(pending.decrementAndGet())
+                    continue
+                }
                 val ja = try {
-                    whisper.transcribe(pcm)
+                    // La frase anterior como contexto mejora la precisión (nombres, kanji).
+                    whisper.transcribe(pcm, lastJapanese.ifEmpty { null })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Transcripción fallida", e)
                     ""
                 }
-                if (ja.isBlank()) continue
+                // Whisper a veces repite literalmente el contexto: se descarta.
+                if (ja.isBlank() || ja == lastJapanese) {
+                    publishPending(pending.decrementAndGet())
+                    continue
+                }
+                lastJapanese = ja
                 val es = translator.translate(ja)
-                withContext(Dispatchers.Main) { subtitles.show(ja, es) }
+                val left = pending.decrementAndGet()
+                withContext(Dispatchers.Main) {
+                    subtitles.addLine(ja, es)
+                    subtitles.setPending(left)
+                }
             }
         }
+    }
+
+    private fun publishPending(count: Int) {
+        scope.launch(Dispatchers.Main) { subtitles.setPending(count.coerceAtLeast(0)) }
     }
 
     fun stop() {
@@ -88,5 +111,6 @@ class AudioSubtitlePipeline(
 
     private companion object {
         const val TAG = "AudioSubtitles"
+        const val QUEUE_CAPACITY = 8
     }
 }

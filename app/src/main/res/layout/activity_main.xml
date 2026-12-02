@@ -120,6 +120,20 @@
                     android:layout_height="wrap_content"
                     android:text="Mostrar línea en japonés en los subtítulos" />
 
+                <TextView
+                    android:id="@+id/labelLines"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Frases visibles en los subtítulos: 4"
+                    android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                <SeekBar
+                    android:id="@+id/seekLines"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="5" />
+
                 <Button
                     android:id="@+id/btnStop"
                     style="@style/Widget.Material3.Button.TonalButton"

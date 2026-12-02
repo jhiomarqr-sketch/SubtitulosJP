@@ -4,37 +4,24 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_subtitle"
-    android:gravity="center_horizontal"
     android:orientation="vertical"
     android:paddingHorizontal="14dp"
     android:paddingVertical="8dp">
 
-    <TextView
-        android:id="@+id/subtitleJa"
-        android:layout_width="wrap_content"
+    <!-- Historial de frases: la más antigua arriba, la más reciente abajo -->
+    <LinearLayout
+        android:id="@+id/subtitleLines"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:maxLines="2"
-        android:ellipsize="start"
-        android:shadowColor="#FF000000"
-        android:shadowDx="0"
-        android:shadowDy="0"
-        android:shadowRadius="4"
-        android:textColor="#CCFFFFFF"
-        android:textSize="13sp" />
+        android:orientation="vertical" />
 
+    <!-- Estado: "Transcribiendo… (2 en cola)" -->
     <TextView
-        android:id="@+id/subtitleEs"
-        android:layout_width="wrap_content"
+        android:id="@+id/subtitleStatus"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:maxLines="3"
-        android:ellipsize="start"
-        android:shadowColor="#FF000000"
-        android:shadowDx="1.5"
-        android:shadowDy="1.5"
-        android:shadowRadius="5"
-        android:textColor="#FFFFFFFF"
-        android:textSize="19sp"
-        android:textStyle="bold" />
+        android:gravity="end"
+        android:textColor="#99FFFFFF"
+        android:textSize="11sp"
+        android:visibility="gone" />
 </LinearLayout>
