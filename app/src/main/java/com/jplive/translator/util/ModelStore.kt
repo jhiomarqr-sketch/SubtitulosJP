@@ -9,52 +9,74 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * Gestión de un archivo de modelo local (Whisper .bin o traductor .gguf).
+ * Biblioteca de modelos locales de un tipo (Whisper .bin o traductor .gguf).
+ * Se pueden tener VARIOS y elegir cuál usar, para comparar precisión y velocidad.
  *
- * Ubicaciones aceptadas (por orden de prioridad):
- *  1. Almacenamiento interno de la app (se crea al pulsar "Elegir").
+ * Ubicaciones:
+ *  1. Almacenamiento interno de la app (al importar con el botón de la app).
  *  2. Carpeta accesible por USB/adb:
  *     /sdcard/Android/data/com.jplive.translator/files/models/
  */
 class ModelStore(private val context: Context, private val spec: Spec) {
 
-    /** Tipo de modelo: nombre interno, extensión, nombre preferido y "número mágico". */
     data class Spec(
-        val internalName: String,
+        val key: String,
         val extension: String,
         val preferredName: String,
+        val legacyInternalName: String,
         val magic: Int,
         val minSizeBytes: Long
     )
 
-    data class ModelInfo(val file: File, val displayName: String, val sizeMb: Long)
+    data class ModelInfo(val file: File, val displayName: String, val sizeMb: Long, val internal: Boolean)
 
     private val internalDir = File(context.filesDir, "models")
-    private val internalFile = File(internalDir, spec.internalName)
-    private val nameFile = File(internalDir, spec.internalName + ".name")
+    private val sp = context.getSharedPreferences("jplive_models", Context.MODE_PRIVATE)
 
     val externalDir: File? get() = context.getExternalFilesDir("models")
 
-    fun find(): ModelInfo? {
-        if (isValid(internalFile)) {
-            val name = runCatching { nameFile.readText().trim() }.getOrNull().orEmpty()
-            return info(internalFile, name.ifEmpty { spec.internalName })
+    /** Todos los modelos válidos encontrados, los más grandes primero. */
+    fun list(): List<ModelInfo> {
+        val out = ArrayList<ModelInfo>()
+        internalDir.listFiles { f -> f.isFile && f.name.endsWith(spec.extension) }?.forEach { f ->
+            if (isValid(f)) out += info(f, displayNameOf(f), internal = true)
         }
-        val ext = externalDir ?: return null
-        val preferred = File(ext, spec.preferredName)
-        if (isValid(preferred)) return info(preferred, preferred.name)
-        val any = ext.listFiles { f -> f.isFile && f.name.endsWith(spec.extension) }
-            ?.sortedByDescending { it.length() }
-            ?.firstOrNull { isValid(it) }
-        return any?.let { info(it, it.name) }
+        externalDir?.listFiles { f -> f.isFile && f.name.endsWith(spec.extension) }?.forEach { f ->
+            if (isValid(f)) out += info(f, f.name, internal = false)
+        }
+        return out.sortedByDescending { it.sizeMb }
     }
 
-    /** Copia el archivo elegido con el selector de archivos al almacenamiento interno. */
+    /** Modelo seleccionado (o el preferido / el primero disponible). */
+    fun find(): ModelInfo? {
+        val all = list()
+        if (all.isEmpty()) return null
+        val selected = sp.getString(spec.key, null)
+        return all.firstOrNull { it.file.absolutePath == selected }
+            ?: all.firstOrNull { it.displayName == spec.preferredName }
+            ?: all.first()
+    }
+
+    fun select(model: ModelInfo) {
+        sp.edit().putString(spec.key, model.file.absolutePath).apply()
+    }
+
+    /** Borra un modelo importado (solo los del almacenamiento interno). */
+    fun delete(model: ModelInfo): Boolean {
+        if (!model.internal) return false
+        File(model.file.absolutePath + ".name").delete()
+        return model.file.delete()
+    }
+
+    /** Copia el archivo elegido al almacenamiento interno y lo deja seleccionado. */
     suspend fun importFrom(uri: Uri): Result<ModelInfo> = withContext(Dispatchers.IO) {
         runCatching {
             internalDir.mkdirs()
             val displayName = queryName(uri) ?: spec.preferredName
-            val tmp = File(internalDir, spec.internalName + ".tmp")
+            val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .let { if (it.endsWith(spec.extension)) it else it + spec.extension }
+            val target = File(internalDir, safe)
+            val tmp = File(internalDir, "$safe.tmp")
             context.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "No se pudo abrir el archivo" }
                 tmp.outputStream().buffered(1 shl 20).use { out -> input.copyTo(out, 1 shl 20) }
@@ -63,18 +85,23 @@ class ModelStore(private val context: Context, private val spec: Spec) {
                 tmp.delete()
                 error("El archivo no es un modelo ${spec.extension} válido")
             }
-            if (internalFile.exists()) internalFile.delete()
-            check(tmp.renameTo(internalFile)) { "No se pudo guardar el modelo" }
-            nameFile.writeText(displayName)
-            info(internalFile, displayName)
+            if (target.exists()) target.delete()
+            check(tmp.renameTo(target)) { "No se pudo guardar el modelo" }
+            File(target.absolutePath + ".name").writeText(displayName)
+            info(target, displayName, internal = true).also { select(it) }
         }
     }
+
+    private fun displayNameOf(f: File): String =
+        runCatching { File(f.absolutePath + ".name").readText().trim() }.getOrNull()
+            ?.takeIf { it.isNotEmpty() } ?: f.name
 
     private fun queryName(uri: Uri): String? =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
 
-    private fun info(f: File, name: String) = ModelInfo(f, name, f.length() / (1024 * 1024))
+    private fun info(f: File, name: String, internal: Boolean) =
+        ModelInfo(f, name, f.length() / (1024 * 1024), internal)
 
     private fun isValid(f: File): Boolean {
         if (!f.isFile || f.length() < spec.minSizeBytes) return false
@@ -96,18 +123,20 @@ class ModelStore(private val context: Context, private val spec: Spec) {
     companion object {
         /** whisper.cpp: archivos ggml (cabecera "ggml" en little-endian). */
         val WHISPER = Spec(
-            internalName = "whisper-model.bin",
+            key = "selected_whisper",
             extension = ".bin",
             preferredName = "ggml-small-q5_1.bin",
+            legacyInternalName = "whisper-model.bin",
             magic = 0x67676d6c,
             minSizeBytes = 10L * 1024 * 1024
         )
 
         /** llama.cpp: archivos GGUF (cabecera "GGUF"). */
         val TRANSLATOR = Spec(
-            internalName = "translator-model.gguf",
+            key = "selected_llm",
             extension = ".gguf",
             preferredName = "translategemma-4b-it-Q4_K_M.gguf",
+            legacyInternalName = "translator-model.gguf",
             magic = 0x46554747,
             minSizeBytes = 100L * 1024 * 1024
         )

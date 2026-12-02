@@ -16,8 +16,11 @@ import android.util.TypedValue
 import android.view.View
 import android.view.WindowManager
 
-/** Bloque de texto traducido con su posición en coordenadas de pantalla. */
-data class TranslatedBlock(val screenRect: Rect, val text: String)
+/**
+ * Bloque de texto traducido con su posición en coordenadas de pantalla.
+ * refining = traducción rápida provisional (se mostrará en gris/cursiva).
+ */
+data class TranslatedBlock(val screenRect: Rect, val text: String, val refining: Boolean = false)
 
 /**
  * Capa a pantalla completa (TYPE_APPLICATION_OVERLAY, no táctil) que dibuja
@@ -146,10 +149,10 @@ private class TranslationOverlayView(context: Context) : View(context) {
 
             // Tamaño inicial ≈ alto de una línea del original, y se reduce hasta que quepa.
             var size = innerH.coerceIn(minText, maxText)
-            var layout = makeLayout(b.text, size, innerW)
+            var layout = makeLayout(b.text, size, innerW, b.refining)
             while (layout.height > innerH && size > minText) {
                 size = (size - sp(1f)).coerceAtLeast(minText)
-                layout = makeLayout(b.text, size, innerW)
+                layout = makeLayout(b.text, size, innerW, b.refining)
             }
             // Si ni con el tamaño mínimo cabe, la caja crece hacia abajo.
             if (layout.height > innerH) {
@@ -161,10 +164,11 @@ private class TranslationOverlayView(context: Context) : View(context) {
         return out
     }
 
-    private fun makeLayout(text: String, size: Float, width: Int): StaticLayout {
+    private fun makeLayout(text: String, size: Float, width: Int, provisional: Boolean): StaticLayout {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = if (provisional) Color.argb(190, 255, 255, 255) else Color.WHITE
             textSize = size
+            if (provisional) textSkewX = -0.2f
         }
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)

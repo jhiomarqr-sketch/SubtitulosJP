@@ -138,22 +138,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnWhisper.setOnClickListener {
-            if (!importing) {
-                pickingLlm = false
-                modelPicker.launch(arrayOf("*/*"))
-            }
+            if (!importing) showModelDialog(llmModels = false)
         }
         btnLlm.setOnClickListener {
-            if (!importing) {
-                pickingLlm = true
-                modelPicker.launch(arrayOf("*/*"))
-            }
+            if (!importing) showModelDialog(llmModels = true)
         }
+        setupTuning()
         val switchPrecision = requireViewById<CompoundButton>(R.id.switchPrecision)
         switchPrecision.isChecked = prefs.precisionMode
         switchPrecision.setOnCheckedChangeListener { _, checked ->
             prefs.precisionMode = checked
-            if (AppState.audioActive.value) toast("Se aplicará al reactivar el Modo 2")
+            appliesOnRestart()
         }
         requireViewById<Button>(R.id.btnAudio).setOnClickListener { requestRuntimePermissions() }
         requireViewById<Button>(R.id.btnStop).setOnClickListener {
@@ -286,6 +281,100 @@ class MainActivity : AppCompatActivity() {
         startActivity(
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
         )
+    }
+
+    /**
+     * Lista los modelos disponibles para elegir cuál usar (comparar precisión/velocidad),
+     * importar uno nuevo o borrar el seleccionado.
+     */
+    private fun showModelDialog(llmModels: Boolean) {
+        val store = if (llmModels) llmStore else modelStore
+        val models = store.list()
+        val current = store.find()
+        val labels = models.map { m ->
+            (if (m.file == current?.file) "● " else "○ ") + "${m.displayName} (${m.sizeMb} MB)"
+        } + listOf("➕ Importar archivo…") + (if (current?.internal == true) listOf("🗑 Borrar el seleccionado") else emptyList())
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (llmModels) "Traductor preciso (.gguf)" else "Modelo de voz Whisper (.bin)")
+            .setItems(labels.toTypedArray()) { _, which ->
+                when {
+                    which < models.size -> {
+                        store.select(models[which])
+                        toast("Seleccionado: ${models[which].displayName}. Se usará al reactivar el modo.")
+                        refreshStatus()
+                    }
+                    which == models.size -> {
+                        pickingLlm = llmModels
+                        modelPicker.launch(arrayOf("*/*"))
+                    }
+                    else -> current?.let {
+                        if (AppState.serviceRunning.value) {
+                            toast("Detén el servicio antes de borrar un modelo")
+                        } else {
+                            store.delete(it)
+                            toast("Borrado: ${it.displayName}")
+                            refreshStatus()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    /** Ajustes de precisión/pruebas: VAD, contexto del LLM y tiempos. */
+    private fun setupTuning() {
+        val silero = requireViewById<CompoundButton>(R.id.switchSilero)
+        silero.isChecked = prefs.useSileroVad
+        silero.setOnCheckedChangeListener { _, c -> prefs.useSileroVad = c; appliesOnRestart() }
+
+        val timings = requireViewById<CompoundButton>(R.id.switchTimings)
+        timings.isChecked = prefs.showTimings
+        timings.setOnCheckedChangeListener { _, c -> prefs.showTimings = c }
+
+        bindSeek(
+            R.id.seekPause, R.id.labelPause, max = 12,
+            toProgress = { (prefs.vadPauseMs - 300) / 50 },
+            fromProgress = { p -> prefs.vadPauseMs = 300 + p * 50 },
+            label = { "Pausa que cierra una frase: ${prefs.vadPauseMs} ms" }
+        )
+        bindSeek(
+            R.id.seekThreshold, R.id.labelThreshold, max = 10,
+            toProgress = { Math.round((prefs.vadThreshold - 0.3f) / 0.05f) },
+            fromProgress = { p -> prefs.vadThreshold = 0.3f + p * 0.05f },
+            label = { String.format(java.util.Locale.US, "Sensibilidad del VAD (umbral): %.2f", prefs.vadThreshold) }
+        )
+        bindSeek(
+            R.id.seekContext, R.id.labelContext, max = 3,
+            toProgress = { prefs.llmContextLines },
+            fromProgress = { p -> prefs.llmContextLines = p },
+            label = { "Frases previas como contexto del traductor: ${prefs.llmContextLines}" }
+        )
+    }
+
+    private fun bindSeek(
+        seekId: Int, labelId: Int, max: Int,
+        toProgress: () -> Int, fromProgress: (Int) -> Unit, label: () -> String
+    ) {
+        val seek = requireViewById<SeekBar>(seekId)
+        val text = requireViewById<TextView>(labelId)
+        seek.max = max
+        seek.progress = toProgress().coerceIn(0, max)
+        text.text = label()
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                fromProgress(progress)
+                text.text = label()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) = appliesOnRestart()
+        })
+    }
+
+    private fun appliesOnRestart() {
+        if (AppState.audioActive.value) toast("Se aplicará al reactivar el Modo 2")
     }
 
     private fun importModel(uri: Uri, store: ModelStore) {

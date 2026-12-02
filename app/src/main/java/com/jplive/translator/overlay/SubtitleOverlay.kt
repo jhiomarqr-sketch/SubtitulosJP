@@ -29,7 +29,7 @@ import kotlin.math.abs
 class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
 
     /** refining = traducción rápida provisional, a la espera de la de alta precisión. */
-    private class Entry(val id: Long, val ja: String, var es: String, var refining: Boolean)
+    private class Entry(val id: Long, val ja: String, var es: String, var refining: Boolean, var stats: String = "")
 
     private var nextId = 1L
 
@@ -118,10 +118,10 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
      * Añade una frase al historial y devuelve su id (para refinarla luego).
      * Debe llamarse en el hilo principal.
      */
-    fun addLine(japanese: String, spanish: String, refining: Boolean = false): Long {
+    fun addLine(japanese: String, spanish: String, refining: Boolean = false, stats: String = ""): Long {
         val id = nextId++
         if (root == null) return id
-        history.addLast(Entry(id, japanese, spanish.ifBlank { "…" }, refining))
+        history.addLast(Entry(id, japanese, spanish.ifBlank { "…" }, refining, stats))
         val max = prefs.subtitleLines.coerceIn(1, MAX_LINES)
         while (history.size > max) history.removeFirst()
         infoText = null
@@ -133,9 +133,10 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
     }
 
     /** Sustituye la traducción provisional por la de alta precisión (si la frase sigue visible). */
-    fun refineLine(id: Long, spanish: String?) {
+    fun refineLine(id: Long, spanish: String?, stats: String? = null) {
         val e = history.firstOrNull { it.id == id } ?: return
         if (!spanish.isNullOrBlank()) e.es = spanish
+        if (stats != null) e.stats = stats
         e.refining = false
         renderLines()
         main.removeCallbacks(autoHide)
@@ -182,6 +183,9 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
             ja.text = e.ja
             ja.visibility = if (showJa && e.ja.isNotBlank()) View.VISIBLE else View.GONE
             es.text = e.es
+            val st = row.requireViewById<TextView>(R.id.lineStats)
+            st.text = e.stats
+            st.visibility = if (prefs.showTimings && e.stats.isNotEmpty()) View.VISIBLE else View.GONE
             if (e.refining) {
                 // Traducción rápida provisional: gris y en cursiva hasta que llegue la precisa.
                 es.setTypeface(es.typeface, android.graphics.Typeface.BOLD_ITALIC)

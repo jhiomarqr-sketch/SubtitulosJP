@@ -70,14 +70,14 @@
                 <LinearLayout style="@style/PermRow">
                     <TextView android:id="@+id/statusWhisper" style="@style/PermStatus" />
                     <TextView android:id="@+id/labelWhisper" style="@style/PermLabel" android:text="3b. Modelo Whisper (.bin)" />
-                    <Button android:id="@+id/btnWhisper" style="@style/PermButton" android:text="Elegir" />
+                    <Button android:id="@+id/btnWhisper" style="@style/PermButton" android:text="Modelos" />
                 </LinearLayout>
 
                 <!-- 3c. Traductor de alta precisión (TranslateGemma) -->
                 <LinearLayout style="@style/PermRow">
                     <TextView android:id="@+id/statusLlm" style="@style/PermStatus" />
-                    <TextView android:id="@+id/labelLlm" style="@style/PermLabel" android:text="3c. Traductor preciso (.gguf, opcional)" />
-                    <Button android:id="@+id/btnLlm" style="@style/PermButton" android:text="Elegir" />
+                    <TextView android:id="@+id/labelLlm" style="@style/PermLabel" android:text="3c. Traductor preciso LLM (.gguf)" />
+                    <Button android:id="@+id/btnLlm" style="@style/PermButton" android:text="Modelos" />
                 </LinearLayout>
 
                 <!-- Extra: audio + notificaciones -->
@@ -154,6 +154,56 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="Detener servicio" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- ============ Precisión y pruebas ============ -->
+        <com.google.android.material.card.MaterialCardView
+            style="?attr/materialCardViewOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Precisión y pruebas"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    android:text="Los cambios se aplican al reactivar el Modo 2."
+                    android:textAppearance="?attr/textAppearanceBodySmall" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchSilero"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Silero VAD (detecta voz real; apagado = energía)" />
+
+                <TextView android:id="@+id/labelPause" style="@style/SeekLabel" />
+                <SeekBar android:id="@+id/seekPause" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                <TextView android:id="@+id/labelThreshold" style="@style/SeekLabel" />
+                <SeekBar android:id="@+id/seekThreshold" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                <TextView android:id="@+id/labelContext" style="@style/SeekLabel" />
+                <SeekBar android:id="@+id/seekContext" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchTimings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Mostrar tiempos en cada subtítulo (comparar modelos)" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

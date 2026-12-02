@@ -84,6 +84,9 @@ dependencies {
 
     // OCR japonés (modelo incluido en el APK, 100 % offline)
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    // Silero VAD (detector de voz neuronal) con ONNX Runtime
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+
     // Traducción on-device (el modelo JA/ES se descarga una sola vez, ~30 MB c/u)
     implementation("com.google.mlkit:translate:17.0.3")
 }

@@ -31,16 +31,16 @@ class InternalAudioCapture(private val projection: MediaProjection) {
 
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(VoiceSegmenter.SAMPLE_RATE)
+            .setSampleRate(VadConfig.SAMPLE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
             .build()
 
         val minBuf = AudioRecord.getMinBufferSize(
-            VoiceSegmenter.SAMPLE_RATE,
+            VadConfig.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val bufferBytes = maxOf(minBuf, VoiceSegmenter.SAMPLE_RATE * 2) // ≥ 1 s de margen
+        val bufferBytes = maxOf(minBuf, VadConfig.SAMPLE_RATE * 2) // ≥ 1 s de margen
 
         return AudioRecord.Builder()
             .setAudioFormat(format)
@@ -60,7 +60,7 @@ class InternalAudioCapture(private val projection: MediaProjection) {
             record.release()
             throw IllegalStateException("AudioRecord no se pudo inicializar")
         }
-        val buffer = ShortArray(VoiceSegmenter.FRAME_SAMPLES * 5) // 100 ms por lectura
+        val buffer = ShortArray(1600) // 100 ms por lectura
         try {
             record.startRecording()
             while (currentCoroutineContext().isActive) {

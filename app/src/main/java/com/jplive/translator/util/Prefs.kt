@@ -25,6 +25,31 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_PRECISION, true)
         set(v) = sp.edit().putBoolean(KEY_PRECISION, v).apply()
 
+    /** Umbral de probabilidad de voz del VAD (0.30–0.80). */
+    var vadThreshold: Float
+        get() = sp.getFloat(KEY_VAD_THR, 0.5f)
+        set(v) = sp.edit().putFloat(KEY_VAD_THR, v).apply()
+
+    /** Pausa de silencio que cierra una frase, en ms (300–900). */
+    var vadPauseMs: Int
+        get() = sp.getInt(KEY_VAD_PAUSE, 500)
+        set(v) = sp.edit().putInt(KEY_VAD_PAUSE, v).apply()
+
+    /** true = Silero VAD (red neuronal); false = VAD por energía (para comparar). */
+    var useSileroVad: Boolean
+        get() = sp.getBoolean(KEY_SILERO, true)
+        set(v) = sp.edit().putBoolean(KEY_SILERO, v).apply()
+
+    /** Frases previas que recibe el traductor LLM como contexto (0–3). */
+    var llmContextLines: Int
+        get() = sp.getInt(KEY_LLM_CTX, 3)
+        set(v) = sp.edit().putInt(KEY_LLM_CTX, v).apply()
+
+    /** Muestra bajo cada subtítulo los tiempos de ASR y traducción (modo pruebas). */
+    var showTimings: Boolean
+        get() = sp.getBoolean(KEY_TIMINGS, false)
+        set(v) = sp.edit().putBoolean(KEY_TIMINGS, v).apply()
+
     var bubbleX: Int
         get() = sp.getInt(KEY_BUBBLE_X, 0)
         set(v) = sp.edit().putInt(KEY_BUBBLE_X, v).apply()
@@ -38,6 +63,11 @@ class Prefs(context: Context) {
         const val KEY_SUB_BOTTOM = "subtitle_bottom"
         const val KEY_SUB_LINES = "subtitle_lines"
         const val KEY_PRECISION = "precision_mode"
+        const val KEY_VAD_THR = "vad_threshold"
+        const val KEY_VAD_PAUSE = "vad_pause_ms"
+        const val KEY_SILERO = "vad_silero"
+        const val KEY_LLM_CTX = "llm_context_lines"
+        const val KEY_TIMINGS = "show_timings"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
     }

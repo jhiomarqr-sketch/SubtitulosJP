@@ -3,7 +3,7 @@ package com.jplive.translator.whisper
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.Closeable
+import com.jplive.translator.engine.AsrEngine
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
@@ -13,7 +13,10 @@ import kotlin.math.ceil
 /**
  * Envoltorio seguro de whisper.cpp: idioma fijo "ja", sin traducción interna.
  */
-class WhisperEngine private constructor(private var handle: Long) : Closeable {
+class WhisperEngine private constructor(
+    private var handle: Long,
+    override val name: String
+) : AsrEngine {
 
     private val lock = ReentrantLock()
     private val closed = AtomicBoolean(false)
@@ -24,7 +27,7 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
      * @param context frase(s) anteriores: Whisper las usa como pista de vocabulario.
      * @param precise ventana de audio completa + búsqueda por haces (más lento, más exacto).
      */
-    suspend fun transcribe(pcm: FloatArray, context: String? = null, precise: Boolean = false): String = withContext(Dispatchers.Default) {
+    override suspend fun transcribe(pcm: FloatArray, context: String?, precise: Boolean): String = withContext(Dispatchers.Default) {
         if (closed.get()) return@withContext ""
         // whisper.cpp necesita al menos ~1 s de audio: se rellena con silencio.
         val input = if (pcm.size < MIN_SAMPLES) pcm.copyOf(MIN_SAMPLES) else pcm
@@ -41,7 +44,7 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
     }
 
     /** Interrumpe la transcripción en curso (si la hay). */
-    fun abort() {
+    override fun abort() {
         if (!closed.get() && handle != 0L) WhisperNative.nativeAbort(handle)
     }
 
@@ -65,10 +68,11 @@ class WhisperEngine private constructor(private var handle: Long) : Closeable {
         private const val MAX_PROMPT_CHARS = 60
 
         /** Carga el modelo (operación lenta: 1–5 s). Devuelve null si falla. */
-        suspend fun load(model: File): WhisperEngine? = withContext(Dispatchers.IO) {
+        suspend fun load(model: File, displayName: String = model.name): WhisperEngine? =
+            withContext(Dispatchers.IO) {
             try {
                 val h = WhisperNative.nativeInit(model.absolutePath)
-                if (h == 0L) null else WhisperEngine(h).also {
+                if (h == 0L) null else WhisperEngine(h, displayName).also {
                     Log.i(TAG, "Whisper listo: ${WhisperNative.nativeSystemInfo()}")
                 }
             } catch (e: UnsatisfiedLinkError) {

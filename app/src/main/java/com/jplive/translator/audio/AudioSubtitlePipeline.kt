@@ -2,13 +2,14 @@ package com.jplive.translator.audio
 
 import android.Manifest
 import android.media.projection.MediaProjection
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresPermission
+import com.jplive.translator.engine.AsrEngine
+import com.jplive.translator.engine.HistoryLine
+import com.jplive.translator.engine.TranslationEngine
 import com.jplive.translator.overlay.SubtitleOverlay
-import com.jplive.translator.translate.LlmTranslator
-import com.jplive.translator.translate.TranslatorManager
 import com.jplive.translator.util.AppState
-import com.jplive.translator.whisper.WhisperEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,44 +17,47 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Módulo B: audio interno → VAD → whisper.cpp (ja) → traducción → subtítulo.
+ * Módulo B: audio interno → VAD (Silero) → ASR (Whisper) → traducción → subtítulo.
  *
- * Con traductor de alta precisión (TranslateGemma) el flujo va en dos etapas
- * que trabajan EN PARALELO:
- *   1. Whisper transcribe → se muestra al instante la traducción rápida de ML Kit
- *      (gris/cursiva, provisional).
- *   2. TranslateGemma traduce la misma frase → sustituye la provisional.
- * Así nunca te quedas sin subtítulo mientras se calcula la versión buena.
+ * Con un traductor preciso (LLM) se trabaja en dos etapas EN PARALELO:
+ *   1. ASR transcribe → se muestra al instante la traducción rápida (ML Kit),
+ *      en gris/cursiva como provisional.
+ *   2. El LLM traduce la misma frase con las 2–3 frases anteriores como contexto
+ *      y sustituye la provisional.
  */
 class AudioSubtitlePipeline(
     private val scope: CoroutineScope,
     projection: MediaProjection,
-    private val whisper: WhisperEngine,
-    private val llm: LlmTranslator?,
-    private val translator: TranslatorManager,
+    private val detector: SpeechDetector,
+    vadConfig: VadConfig,
+    private val asr: AsrEngine,
+    private val quick: TranslationEngine,
+    private val precise: TranslationEngine?,
     private val subtitles: SubtitleOverlay,
-    private val precise: Boolean,
+    private val preciseAsr: Boolean,
     private val onFatalError: (String) -> Unit
 ) {
-    private class RefineJob(val lineId: Long, val japanese: String)
+    private class RefineJob(val lineId: Long, val japanese: String, val quick: String, val asrStats: String)
 
     private val capture = InternalAudioCapture(projection)
-
-    // Cola amplia: ninguna frase se descarta aunque Whisper vaya con retraso.
     private val segments = Channel<FloatArray>(capacity = QUEUE_CAPACITY)
     private val refineQueue = Channel<RefineJob>(capacity = Channel.UNLIMITED)
     private val pending = AtomicInteger(0)
     private val refinePending = AtomicInteger(0)
 
-    private val segmenter = VoiceSegmenter(if (precise) 8000 else 5000) { pcm ->
+    private val segmenter = VadSegmenter(detector, vadConfig) { pcm ->
         if (segments.trySend(pcm).isSuccess) publishPending(pending.incrementAndGet())
     }
+
+    /** Últimas frases ya traducidas (contexto para el LLM). Solo se usa desde el hilo del LLM. */
+    private val history = ArrayDeque<HistoryLine>()
     private var lastJapanese = ""
     private var captureJob: Job? = null
-    private var whisperJob: Job? = null
+    private var asrJob: Job? = null
     private var refineJob: Job? = null
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
@@ -73,66 +77,87 @@ class AudioSubtitlePipeline(
                 }
             }
         }
-        whisperJob = scope.launch(Dispatchers.Default) { transcribeLoop() }
-        if (llm != null) {
-            refineJob = scope.launch(Dispatchers.Default) { refineLoop(llm) }
-        }
+        asrJob = scope.launch(Dispatchers.Default) { asrLoop() }
+        precise?.let { engine -> refineJob = scope.launch(Dispatchers.Default) { refineLoop(engine) } }
     }
 
-    private suspend fun transcribeLoop() {
+    private suspend fun asrLoop() {
         for (pcm in segments) {
             if (AppState.paused.value) {
                 publishPending(pending.decrementAndGet())
                 continue
             }
-            // Si se acumulan frases, se usa el modo rápido de Whisper para ponerse al día.
-            val usePrecise = precise && pending.get() <= CATCH_UP_THRESHOLD
+            // Si se acumulan frases, ASR en modo rápido para ponerse al día.
+            val usePrecise = preciseAsr && pending.get() <= CATCH_UP_THRESHOLD
+            val t0 = SystemClock.elapsedRealtime()
             val ja = try {
-                whisper.transcribe(pcm, lastJapanese.ifEmpty { null }, usePrecise)
+                asr.transcribe(pcm, lastJapanese.ifEmpty { null }, usePrecise)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Transcripción fallida", e)
                 ""
             }
-            // Whisper a veces repite literalmente el contexto: se descarta.
+            val tAsr = SystemClock.elapsedRealtime() - t0
             if (ja.isBlank() || ja == lastJapanese) {
                 publishPending(pending.decrementAndGet())
                 continue
             }
             lastJapanese = ja
 
-            val quick = translator.translate(ja)
+            val t1 = SystemClock.elapsedRealtime()
+            val fast = quick.translate(ja)
+            val tQuick = SystemClock.elapsedRealtime() - t1
+            val audioSec = pcm.size / VadConfig.SAMPLE_RATE.toFloat()
+            val asrStats = String.format(
+                Locale.US, "audio %.1fs · ASR %.1fs%s · rápida %.1fs",
+                audioSec, tAsr / 1000f, if (usePrecise) " (preciso)" else "", tQuick / 1000f
+            )
+
             val left = pending.decrementAndGet()
-            val willRefine = llm != null
+            val willRefine = precise != null
             val id = withContext(Dispatchers.Main) {
                 subtitles.setPending(left)
-                subtitles.addLine(ja, quick, refining = willRefine)
+                subtitles.addLine(ja, fast, refining = willRefine, stats = asrStats)
             }
             if (willRefine) {
                 refinePending.incrementAndGet()
-                refineQueue.trySend(RefineJob(id, ja))
+                refineQueue.trySend(RefineJob(id, ja, fast, asrStats))
+            } else {
+                remember(ja, fast)
             }
         }
     }
 
-    private suspend fun refineLoop(engine: LlmTranslator) {
+    private suspend fun refineLoop(engine: TranslationEngine) {
         for (job in refineQueue) {
             val backlog = refinePending.decrementAndGet()
-            // Si hay mucho atraso, se refinan solo las frases más recientes.
+            // Con mucho atraso se refinan solo las frases más recientes.
             if (backlog >= MAX_REFINE_BACKLOG || AppState.paused.value) {
+                remember(job.japanese, job.quick)
                 withContext(Dispatchers.Main) { subtitles.refineLine(job.lineId, null) }
                 continue
             }
+            val t0 = SystemClock.elapsedRealtime()
             val es = try {
-                engine.translate(job.japanese)
+                engine.translate(job.japanese, synchronized(history) { history.toList() })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Traducción de alta precisión fallida", e)
+                Log.w(TAG, "Traducción precisa fallida", e)
                 ""
             }
-            withContext(Dispatchers.Main) { subtitles.refineLine(job.lineId, es.ifBlank { null }) }
+            val tLlm = (SystemClock.elapsedRealtime() - t0) / 1000f
+            remember(job.japanese, es.ifBlank { job.quick })
+            val stats = job.asrStats + String.format(Locale.US, " · precisa %.1fs", tLlm)
+            withContext(Dispatchers.Main) { subtitles.refineLine(job.lineId, es.ifBlank { null }, stats) }
+        }
+    }
+
+    private fun remember(ja: String, es: String) {
+        synchronized(history) {
+            history.addLast(HistoryLine(ja, es))
+            while (history.size > 3) history.removeFirst()
         }
     }
 
@@ -141,12 +166,18 @@ class AudioSubtitlePipeline(
     }
 
     fun stop() {
-        captureJob?.cancel()
+        val cj = captureJob
         captureJob = null
-        whisper.abort()
-        llm?.abort()
-        whisperJob?.cancel()
-        whisperJob = null
+        if (cj == null) {
+            detector.close()
+        } else {
+            // El detector (ONNX) se libera cuando el hilo de captura termina de usarlo.
+            cj.invokeOnCompletion { detector.close() }
+            cj.cancel()
+        }
+        asr.abort()
+        asrJob?.cancel()
+        asrJob = null
         refineJob?.cancel()
         refineJob = null
         segments.close()

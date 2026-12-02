@@ -14,8 +14,12 @@ object LlmNative {
         prefix: String,
         text: String,
         suffix: String,
-        maxTokens: Int
+        maxTokens: Int,
+        stopAtNewline: Boolean
     ): ByteArray
+
+    /** Arquitectura GGUF ("gemma3", "qwen2", "qwen3"…). */
+    external fun nativeArch(handle: Long): String
 
     external fun nativeAbort(handle: Long)
 

@@ -1,10 +1,11 @@
-# JP Live Translator
+# JP Precision Translator
 
-Traductor **Japonés → Español** 100 % local para Android 10+ (minSdk 29, targetSdk 35).
+Traductor **japonés → español** 100 % local y gratuito para Android 10+ (minSdk 29, targetSdk 35), centrado en la **máxima precisión**.
 
-- **Modo 1 – Pantalla al deslizar:** AccessibilityService (debounce 350 ms) → MediaProjection/ImageReader → ML Kit OCR japonés → limpieza → ML Kit Translate → capa superpuesta que deja pasar los toques.
-- **Modo 2 – Subtítulos de audio interno:** AudioPlaybackCapture (mismo MediaProjection) → VAD RMS adaptativo (frases de 1,5–5 s, corte a ~450 ms de silencio) → whisper.cpp (`language="ja"`) → ML Kit Translate → ventana de subtítulos arrastrable.
-- Un solo `ForegroundService` (`mediaProjection`) para ambos modos, más una burbuja flotante (⏸/▶ pausar · ⟳ traducir ahora · ✕ cerrar).
+- **Subtítulos de audio interno:** AudioPlaybackCapture (16 kHz mono, sin micrófono) → **Silero VAD** (pausa configurable, pre/post-roll, une frases cortas) → **ASR** (whisper.cpp con el modelo que elijas) → traducción **rápida** (ML Kit, al instante) → traducción **precisa** (LLM local con las 2–3 frases anteriores como contexto) que sustituye a la rápida.
+- **OCR al deslizar:** accesibilidad (debounce 350 ms) → ML Kit OCR japonés → limpieza → **agrupación de líneas/párrafos partidos** → traducción rápida → refinado preciso bloque a bloque.
+- Interfaces modulares: `AsrEngine`, `TranslationEngine`, `SpeechDetector` + `VadSegmenter`.
+- Un solo `ForegroundService` (`mediaProjection`) para ambos modos, más una burbuja flotante.
 
 ## Estructura
 
@@ -35,7 +36,7 @@ JPLiveTranslator/
 
 1. Instala **Android Studio** (Ladybug 2024.2 o superior) con JDK 17.
 2. En *SDK Manager → SDK Tools* marca **NDK (Side by side) 27.2.12479018** y **CMake 3.22.1**.
-3. Abre la carpeta `JPLiveTranslator` (*File → Open*) y deja que Gradle sincronice (descarga Gradle 8.9 y las dependencias).
+3. Abre la carpeta del proyecto (*File → Open*) y deja que Gradle sincronice (descarga Gradle 8.9 y las dependencias).
 4. Compila:
    - Desde Android Studio: *Build → Build App Bundle(s)/APK(s) → Build APK(s)*.
    - O por terminal: `./gradlew assembleRelease` (Windows: `gradlew.bat assembleRelease`).
@@ -61,15 +62,35 @@ adb push ggml-small-q5_1.bin /sdcard/Android/data/com.jplive.translator/files/mo
 
 La app detecta automáticamente `ggml-small-q5_1.bin` (o cualquier `.bin` válido) en esa carpeta.
 
-## Traductor de alta precisión (opcional, recomendado)
+## Modelos: dónde ponerlos y cuáles probar
 
-El **Modo precisión** usa **TranslateGemma 4B**, el modelo de traducción abierto de Google, ejecutado en el móvil con llama.cpp. También hace que Whisper sea más exhaustivo (ventana de audio completa, búsqueda por haces y frases de hasta 8 s).
+Hay dos formas de añadir modelos:
+- **Desde la app:** botón **Modelos** → *Importar archivo…* (el archivo se copia al almacenamiento interno y luego puedes borrar el de *Descargas*).
+- **Por USB/adb:** copia los archivos a `/sdcard/Android/data/com.jplive.translator/files/models/`.
 
-1. Descarga `translategemma-4b-it-Q4_K_M.gguf` (~2,5 GB) desde el repositorio `42ailab/TranslateGemma-4B-GGUF` de Hugging Face.
-2. En la app pulsa **Elegir** en "3c. Traductor preciso" y selecciónalo.
-3. Activa **Modo precisión**.
+Puedes tener varios y elegir cuál usar en el mismo diálogo **Modelos**.
 
-En los subtítulos aparece primero la traducción rápida (gris y en cursiva). Unos segundos después se sustituye por la traducción precisa (blanca).
+**Voz (Whisper, `.bin`)**, del repositorio `ggerganov/whisper.cpp` de Hugging Face, salvo kotoba:
+| Modelo | Tamaño | Notas |
+|---|---|---|
+| `ggml-small-q5_1.bin` | 190 MB | rápido, precisión media |
+| `ggml-kotoba-whisper-v2.0-q5_0.bin` (repo `kotoba-tech/kotoba-whisper-v2.0-ggml`) | ~540 MB | especializado en japonés, decodifica rápido |
+| `ggml-large-v3-turbo-q5_0.bin` | 574 MB | el más preciso; más lento |
+
+**Traductor preciso (LLM, `.gguf`)**:
+| Modelo | Tamaño | Contexto de frases previas |
+|---|---|---|
+| `translategemma-4b-it-Q4_K_M.gguf` (repo `42ailab/TranslateGemma-4B-GGUF`) | 2,5 GB | no (usa la plantilla oficial de traducción) |
+| Qwen2.5 1.5B / 3B Instruct `q4_k_m.gguf` (repos `Qwen/Qwen2.5-*-Instruct-GGUF`) | 1–2 GB | sí |
+| Gemma 3 4B IT `Q4_K_M.gguf` | 2,5 GB | sí |
+
+## Cómo comparar la precisión entre modelos
+
+1. Activa **"Mostrar tiempos en cada subtítulo"**. Debajo de cada frase verás la duración del audio y los tiempos de ASR, de la traducción rápida y de la precisa.
+2. Elige un video japonés con subtítulos en español conocidos y reproduce **el mismo fragmento** con cada combinación (Modelos → elegir → desactivar y activar el Modo 2).
+3. Compara la línea japonesa (¿Whisper entendió bien?) y la española (¿se mantiene el sentido?).
+4. Ajusta el VAD: si corta frases a la mitad, **sube la pausa** (600–700 ms). Si mezcla frases de personajes distintos, bájala (400 ms). Si la música genera subtítulos fantasma, **sube el umbral** (0,6–0,7).
+5. Regla práctica: si el tiempo de ASR + traducción precisa supera la duración del audio de forma constante, los subtítulos se irán atrasando. En ese caso usa un modelo más ligero.
 
 ## Primer uso
 

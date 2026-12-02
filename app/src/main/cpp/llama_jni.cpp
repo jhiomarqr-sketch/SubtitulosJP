@@ -151,7 +151,7 @@ Java_com_jplive_translator_translate_LlmNative_nativeLoad(
 JNIEXPORT jbyteArray JNICALL
 Java_com_jplive_translator_translate_LlmNative_nativeGenerate(
         JNIEnv *env, jobject, jlong handle, jstring jPrefix, jstring jText, jstring jSuffix,
-        jint maxTokens) {
+        jint maxTokens, jboolean stopAtNewline) {
     auto *h = reinterpret_cast<JniLlm *>(handle);
     if (h == nullptr || h->ctx == nullptr) return to_jbytes(env, "");
 
@@ -198,11 +198,27 @@ Java_com_jplive_translator_translate_LlmNative_nativeGenerate(
         llama_token tok = llama_sampler_sample(h->sampler, h->ctx, -1);
         if (llama_vocab_is_eog(h->vocab, tok)) break;
         const std::string p = piece(h->vocab, tok);
-        if (p == "<end_of_turn>") break;
+        if (p == "<end_of_turn>" || p == "<|im_end|>") break;
+        // Subtítulos: una sola línea. Se corta al primer salto tras haber texto.
+        if (stopAtNewline && p.find('\n') != std::string::npos) {
+            bool has_text = out.find_first_not_of(" \t\r\n") != std::string::npos;
+            if (has_text) break;
+        }
         out += p;
         if (llama_decode(h->ctx, llama_batch_get_one(&tok, 1)) != 0) break;
     }
     return to_jbytes(env, out);
+}
+
+/** Arquitectura del modelo (metadato GGUF "general.architecture"), p. ej. "gemma3", "qwen2". */
+JNIEXPORT jstring JNICALL
+Java_com_jplive_translator_translate_LlmNative_nativeArch(JNIEnv *env, jobject, jlong handle) {
+    auto *h = reinterpret_cast<JniLlm *>(handle);
+    char buf[128] = {0};
+    if (h != nullptr && h->model != nullptr) {
+        llama_model_meta_val_str(h->model, "general.architecture", buf, sizeof(buf));
+    }
+    return env->NewStringUTF(buf);
 }
 
 JNIEXPORT void JNICALL

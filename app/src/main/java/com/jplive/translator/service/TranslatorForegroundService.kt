@@ -33,7 +33,14 @@ import com.jplive.translator.util.AppState
 import com.jplive.translator.util.PermissionUtils
 import com.jplive.translator.util.Prefs
 import com.jplive.translator.whisper.WhisperEngine
-import com.jplive.translator.translate.LlmTranslator
+import com.jplive.translator.audio.RmsSpeechDetector
+import com.jplive.translator.audio.SileroSpeechDetector
+import com.jplive.translator.audio.SpeechDetector
+import com.jplive.translator.audio.VadConfig
+import com.jplive.translator.engine.LlmTranslationEngine
+import com.jplive.translator.engine.MlKitTranslationEngine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.jplive.translator.util.ModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +77,10 @@ class TranslatorForegroundService : Service() {
     private var ocrEventsJob: Job? = null
 
     private var whisper: WhisperEngine? = null
-    private var llm: LlmTranslator? = null
+    private var llm: LlmTranslationEngine? = null
+    private val llmMutex = Mutex()
+    private var warnedNoLlm = false
+    private val quickEngine = MlKitTranslationEngine()
     private var audio: AudioSubtitlePipeline? = null
     private var audioLoadJob: Job? = null
 
@@ -223,7 +233,13 @@ class TranslatorForegroundService : Service() {
             it.attach()
             translationOverlay = it
         }
-        val controller = ScrollOcrController(scope, cap, overlay, translator) { hide ->
+        val controller = ScrollOcrController(
+            scope = scope,
+            capturer = cap,
+            overlay = overlay,
+            quick = quickEngine,
+            preciseProvider = { obtainLlm { } }
+        ) { hide ->
             overlay.setHidden(hide)
             subtitleOverlay?.setHiddenForCapture(hide)
             bubble?.setHiddenForCapture(hide)
@@ -278,7 +294,9 @@ class TranslatorForegroundService : Service() {
 
         audioLoadJob = scope.launch {
             // NonCancellable: si se cancela durante la carga, el motor se libera abajo (sin fugas nativas).
-            val loaded = whisper ?: withContext(NonCancellable) { WhisperEngine.load(model.file) }
+            val loaded = whisper ?: withContext(NonCancellable) {
+                WhisperEngine.load(model.file, model.displayName)
+            }
             if (loaded == null) {
                 subs.setInfo("No se pudo cargar el modelo de Whisper")
                 AppState.lastMessage.value = "Modelo de Whisper inválido o sin memoria suficiente"
@@ -292,28 +310,34 @@ class TranslatorForegroundService : Service() {
             }
             whisper = loaded
 
-            // Modo precisión: cargar además TranslateGemma (si el .gguf está disponible).
-            val precise = prefs.precisionMode
-            var llmEngine: LlmTranslator? = null
-            if (precise) {
-                val llmModel = ModelStore.translator(this@TranslatorForegroundService).find()
-                if (llmModel == null) {
-                    toast("Modo precisión sin traductor .gguf: se usa la traducción rápida")
-                } else {
-                    subs.setInfo("Cargando traductor de alta precisión…")
-                    llmEngine = llm ?: withContext(NonCancellable) { LlmTranslator.load(llmModel.file) }
-                    if (llmEngine == null) {
-                        toast("No se pudo cargar el traductor .gguf (¿memoria insuficiente?)")
-                    } else if (!isActive || !wantAudio || released) {
-                        if (llmEngine !== llm) closeLlmAsync(llmEngine)
-                        return@launch
-                    }
-                    llm = llmEngine
-                }
+            // Modo precisión: traductor LLM con contexto (si hay un .gguf disponible).
+            val preciseMode = prefs.precisionMode
+            val llmEngine = if (preciseMode) obtainLlm { subs.setInfo(it) } else null
+            if (!isActive || !wantAudio || released) return@launch
+
+            // VAD: Silero (red neuronal) o energía, según ajustes.
+            val detector: SpeechDetector = if (prefs.useSileroVad) {
+                withContext(Dispatchers.IO) { SileroSpeechDetector.create(this@TranslatorForegroundService) }
+                    ?: RmsSpeechDetector().also { toast("Silero VAD no disponible: se usa VAD por energía") }
+            } else {
+                RmsSpeechDetector()
             }
+            val vad = VadConfig(
+                threshold = prefs.vadThreshold,
+                pauseMs = prefs.vadPauseMs,
+                maxSegmentMs = if (preciseMode) 8000 else 5000
+            )
 
             val pipeline = AudioSubtitlePipeline(
-                scope, mp, loaded, llmEngine, translator, subs, precise
+                scope = scope,
+                projection = mp,
+                detector = detector,
+                vadConfig = vad,
+                asr = loaded,
+                quick = quickEngine,
+                precise = llmEngine,
+                subtitles = subs,
+                preciseAsr = preciseMode
             ) { msg ->
                 toast(msg)
                 disableAudio()
@@ -321,11 +345,44 @@ class TranslatorForegroundService : Service() {
             }
             if (startPipeline(pipeline)) {
                 audio = pipeline
-                subs.setInfo("Escuchando audio interno…")
+                subs.setInfo(
+                    "Escuchando · ${loaded.name} · ${detector.name}" +
+                        (llmEngine?.let { " · ${it.name}" } ?: "")
+                )
             } else {
+                pipeline.stop()
                 disableAudio()
             }
         }
+    }
+
+    /**
+     * Carga (una sola vez) el traductor LLM compartido por subtítulos y OCR.
+     * Devuelve null si el modo precisión está apagado o no hay modelo .gguf.
+     */
+    private suspend fun obtainLlm(onInfo: (String) -> Unit): LlmTranslationEngine? = llmMutex.withLock {
+        if (!prefs.precisionMode || released) return@withLock null
+        llm?.let { return@withLock it }
+        val model = ModelStore.translator(this).find()
+        if (model == null) {
+            if (!warnedNoLlm) toast("Modo precisión sin modelo .gguf: se usa la traducción rápida")
+            warnedNoLlm = true
+            return@withLock null
+        }
+        onInfo("Cargando traductor preciso (${model.displayName})…")
+        val engine = withContext(NonCancellable) {
+            LlmTranslationEngine.load(model.file, model.displayName, prefs.llmContextLines)
+        }
+        if (engine == null) {
+            toast("No se pudo cargar ${model.displayName} (¿memoria insuficiente?)")
+            return@withLock null
+        }
+        if (released) {
+            closeLlmAsync(engine)
+            return@withLock null
+        }
+        llm = engine
+        engine
     }
 
     @SuppressLint("MissingPermission")
@@ -347,14 +404,12 @@ class TranslatorForegroundService : Service() {
     }
 
     private fun releaseWhisperAsync() {
-        llm?.let { closeLlmAsync(it) }
-        llm = null
         val engine = whisper ?: return
         whisper = null
         closeEngineAsync(engine)
     }
 
-    private fun closeLlmAsync(engine: LlmTranslator) {
+    private fun closeLlmAsync(engine: LlmTranslationEngine) {
         engine.abort()
         (application as JpLiveApp).appScope.launch(Dispatchers.IO) { engine.close() }
     }
@@ -385,6 +440,8 @@ class TranslatorForegroundService : Service() {
         released = true
         disableOcr()
         disableAudio()
+        llm?.let { closeLlmAsync(it) }
+        llm = null
         capturer?.release()
         capturer = null
         bubble?.detach()
