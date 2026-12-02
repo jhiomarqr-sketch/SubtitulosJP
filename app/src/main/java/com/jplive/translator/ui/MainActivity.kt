@@ -333,6 +333,10 @@ class MainActivity : AppCompatActivity() {
         sounds.isChecked = prefs.hideSounds
         sounds.setOnCheckedChangeListener { _, c -> prefs.hideSounds = c; appliesOnRestart() }
 
+        val babble = requireViewById<CompoundButton>(R.id.switchBabble)
+        babble.isChecked = prefs.ignoreBabble
+        babble.setOnCheckedChangeListener { _, c -> prefs.ignoreBabble = c; appliesOnRestart() }
+
         val timings = requireViewById<CompoundButton>(R.id.switchTimings)
         timings.isChecked = prefs.showTimings
         timings.setOnCheckedChangeListener { _, c -> prefs.showTimings = c }

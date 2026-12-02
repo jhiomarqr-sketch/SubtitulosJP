@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.jplive.translator.engine.AsrEngine
+import com.jplive.translator.engine.Disfluency
 import com.jplive.translator.engine.HistoryLine
 import com.jplive.translator.engine.Onomatopoeia
 import com.jplive.translator.engine.TranslationEngine
@@ -42,6 +43,10 @@ class AudioSubtitlePipeline(
     private val preciseAsr: Boolean,
     /** true = ocultar frases que solo son sonidos (risas, suspiros…); false = describirlas. */
     private val hideSounds: Boolean,
+    /** Quitar tartamudeos/muletillas y descartar frases que solo son balbuceo. */
+    private val ignoreBabble: Boolean,
+    /** Avisos no fatales (p. ej. "el modelo es demasiado lento para tiempo real"). */
+    private val onWarning: (String) -> Unit,
     private val onFatalError: (String) -> Unit
 ) {
     private class RefineJob(val lineId: Long, val japanese: String, val quick: String, val asrStats: String)
@@ -59,6 +64,11 @@ class AudioSubtitlePipeline(
     /** Últimas frases ya traducidas (contexto para el LLM). Solo se usa desde el hilo del LLM. */
     private val history = ArrayDeque<HistoryLine>()
     private var lastJapanese = ""
+
+    /** Media móvil de (tiempo de ASR / duración del audio). > 1 = no da abasto. */
+    private var rtf = 0f
+    private var rtfSamples = 0
+    private var warnedSlow = false
     private var captureJob: Job? = null
     private var asrJob: Job? = null
     private var refineJob: Job? = null
@@ -90,10 +100,16 @@ class AudioSubtitlePipeline(
                 publishPending(pending.decrementAndGet())
                 continue
             }
-            // Si se acumulan frases, ASR en modo rápido para ponerse al día.
-            val usePrecise = preciseAsr && pending.get() <= CATCH_UP_THRESHOLD
+            val audioSec = pcm.size / VadConfig.SAMPLE_RATE.toFloat()
+            // Muy atrasado: se descartan los fragmentos cortos (suelen ser balbuceos/ruido).
+            if (pending.get() > DROP_SHORT_BACKLOG && audioSec < 1.5f) {
+                publishPending(pending.decrementAndGet())
+                continue
+            }
+            // Solo hay precisión extra si no hay nada esperando detrás (prioridad: ir en vivo).
+            val usePrecise = preciseAsr && pending.get() <= 1
             val t0 = SystemClock.elapsedRealtime()
-            val ja = try {
+            val rawJa = try {
                 asr.transcribe(pcm, lastJapanese.ifEmpty { null }, usePrecise)
             } catch (e: CancellationException) {
                 throw e
@@ -102,6 +118,8 @@ class AudioSubtitlePipeline(
                 ""
             }
             val tAsr = SystemClock.elapsedRealtime() - t0
+            trackSpeed(tAsr / 1000f, audioSec)
+            val ja = if (ignoreBabble) Disfluency.clean(rawJa) else rawJa
             if (ja.isBlank() || ja == lastJapanese) {
                 publishPending(pending.decrementAndGet())
                 continue
@@ -111,9 +129,11 @@ class AudioSubtitlePipeline(
             // Solo sonidos vocales (「ふふっ」「はぁ」「あぁっ」): no se traducen literalmente.
             if (Onomatopoeia.isOnlySound(ja)) {
                 val left = pending.decrementAndGet()
+                val desc = Onomatopoeia.describe(ja)
+                val isBabble = desc == "(murmura)" || desc == "(exclama)" || desc == "¿Mm?"
                 withContext(Dispatchers.Main) {
                     subtitles.setPending(left)
-                    if (!hideSounds) subtitles.addLine(ja, Onomatopoeia.describe(ja))
+                    if (!hideSounds && !(ignoreBabble && isBabble)) subtitles.addLine(ja, desc)
                 }
                 continue
             }
@@ -121,7 +141,6 @@ class AudioSubtitlePipeline(
             val t1 = SystemClock.elapsedRealtime()
             val fast = quick.translate(ja)
             val tQuick = SystemClock.elapsedRealtime() - t1
-            val audioSec = pcm.size / VadConfig.SAMPLE_RATE.toFloat()
             val asrStats = String.format(
                 Locale.US, "audio %.1fs · ASR %.1fs%s · rápida %.1fs",
                 audioSec, tAsr / 1000f, if (usePrecise) " (preciso)" else "", tQuick / 1000f
@@ -145,8 +164,9 @@ class AudioSubtitlePipeline(
     private suspend fun refineLoop(engine: TranslationEngine) {
         for (job in refineQueue) {
             val backlog = refinePending.decrementAndGet()
-            // Con mucho atraso se refinan solo las frases más recientes.
-            if (backlog >= MAX_REFINE_BACKLOG || AppState.paused.value) {
+            // Prioridad al reconocimiento en vivo: si Whisper tiene frases esperando,
+            // o si hay mucho atraso de refinado, se mantiene la traducción rápida.
+            if (backlog >= MAX_REFINE_BACKLOG || pending.get() >= 2 || AppState.paused.value) {
                 remember(job.japanese, job.quick)
                 withContext(Dispatchers.Main) { subtitles.refineLine(job.lineId, null) }
                 continue
@@ -164,6 +184,22 @@ class AudioSubtitlePipeline(
             remember(job.japanese, es.ifBlank { job.quick })
             val stats = job.asrStats + String.format(Locale.US, " · precisa %.1fs", tLlm)
             withContext(Dispatchers.Main) { subtitles.refineLine(job.lineId, es.ifBlank { null }, stats) }
+        }
+    }
+
+    private fun trackSpeed(asrSec: Float, audioSec: Float) {
+        if (audioSec <= 0.3f) return
+        val r = asrSec / audioSec
+        rtf = if (rtfSamples == 0) r else rtf * 0.7f + r * 0.3f
+        rtfSamples++
+        if (!warnedSlow && rtfSamples >= 5 && rtf > 0.9f) {
+            warnedSlow = true
+            scope.launch(Dispatchers.Main) {
+                onWarning(
+                    "El modelo de voz (${asr.name}) tarda más que el audio: los subtítulos " +
+                        "se atrasarán. Prueba ggml-small-q5_1 o desactiva el Modo precisión."
+                )
+            }
         }
     }
 
@@ -201,7 +237,7 @@ class AudioSubtitlePipeline(
     private companion object {
         const val TAG = "AudioSubtitles"
         const val QUEUE_CAPACITY = 8
-        const val CATCH_UP_THRESHOLD = 2
+        const val DROP_SHORT_BACKLOG = 4
         const val MAX_REFINE_BACKLOG = 3
     }
 }

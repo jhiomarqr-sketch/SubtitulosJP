@@ -338,7 +338,9 @@ class TranslatorForegroundService : Service() {
                 precise = llmEngine,
                 subtitles = subs,
                 preciseAsr = preciseMode,
-                hideSounds = prefs.hideSounds
+                hideSounds = prefs.hideSounds,
+                ignoreBabble = prefs.ignoreBabble,
+                onWarning = { toast(it) }
             ) { msg ->
                 toast(msg)
                 disableAudio()

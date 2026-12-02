@@ -153,7 +153,8 @@ class LlmTranslationEngine private constructor(
         suspend fun load(model: File, displayName: String, contextLines: Int): LlmTranslationEngine? =
             withContext(Dispatchers.IO) {
                 try {
-                    val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+                    // 3 hilos: deja núcleos rápidos libres para Whisper, que va en paralelo.
+                    val threads = (Runtime.getRuntime().availableProcessors() / 2 - 1).coerceIn(2, 3)
                     val h = LlmNative.nativeLoad(model.absolutePath, threads)
                     if (h == 0L) return@withContext null
                     val arch = LlmNative.nativeArch(h)

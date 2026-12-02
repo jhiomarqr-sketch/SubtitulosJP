@@ -190,6 +190,12 @@
                     android:text="Silero VAD (detecta voz real; apagado = energía)" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchBabble"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Ignorar balbuceos y muletillas (えっと, あの…)" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchHideSounds"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

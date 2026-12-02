@@ -17,7 +17,7 @@ data class VadConfig(
     /** Duración máxima: se corta en el punto de menor probabilidad de voz. */
     val maxSegmentMs: Int = 8000,
     /** Voz mínima para emitir algo (descarta golpes/ruidos sueltos). */
-    val minSpeechMs: Int = 250
+    val minSpeechMs: Int = 350
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000

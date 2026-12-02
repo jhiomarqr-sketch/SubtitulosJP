@@ -55,6 +55,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_HIDE_SOUNDS, false)
         set(v) = sp.edit().putBoolean(KEY_HIDE_SOUNDS, v).apply()
 
+    /** Quitar tartamudeos/muletillas (えっと, あの…) y descartar frases que solo son balbuceo. */
+    var ignoreBabble: Boolean
+        get() = sp.getBoolean(KEY_IGNORE_BABBLE, true)
+        set(v) = sp.edit().putBoolean(KEY_IGNORE_BABBLE, v).apply()
+
     var bubbleX: Int
         get() = sp.getInt(KEY_BUBBLE_X, 0)
         set(v) = sp.edit().putInt(KEY_BUBBLE_X, v).apply()
@@ -74,6 +79,7 @@ class Prefs(context: Context) {
         const val KEY_LLM_CTX = "llm_context_lines"
         const val KEY_TIMINGS = "show_timings"
         const val KEY_HIDE_SOUNDS = "hide_sounds"
+        const val KEY_IGNORE_BABBLE = "ignore_babble"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
     }
