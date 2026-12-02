@@ -1,0 +1,319 @@
+package com.jplive.translator.ui
+
+import com.jplive.translator.util.systemService
+import android.Manifest
+import android.content.Intent
+import android.graphics.Color
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Button
+import android.widget.CompoundButton
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.jplive.translator.R
+import com.jplive.translator.service.TranslatorForegroundService
+import com.jplive.translator.translate.TranslatorManager
+import com.jplive.translator.translate.TranslatorManager.ModelState
+import com.jplive.translator.util.AppState
+import com.jplive.translator.util.PermissionUtils
+import com.jplive.translator.util.Prefs
+import com.jplive.translator.whisper.WhisperModelStore
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+
+    private val uiScope = MainScope()
+    private val translator = TranslatorManager.get()
+    private lateinit var prefs: Prefs
+    private lateinit var modelStore: WhisperModelStore
+
+    private lateinit var statusOverlay: TextView
+    private lateinit var statusAccessibility: TextView
+    private lateinit var statusMlKit: TextView
+    private lateinit var labelMlKit: TextView
+    private lateinit var statusWhisper: TextView
+    private lateinit var labelWhisper: TextView
+    private lateinit var statusAudio: TextView
+    private lateinit var switchOcr: CompoundButton
+    private lateinit var switchAudio: CompoundButton
+    private lateinit var switchJpLine: CompoundButton
+    private lateinit var textStatus: TextView
+    private lateinit var btnWhisper: Button
+
+    /** Evita que los cambios programáticos de los interruptores disparen acciones. */
+    private var syncing = false
+    private var pendingOcr = false
+    private var pendingAudio = false
+    private var importing = false
+
+    // ---------------------------------------------------------------- launchers
+
+    private val projectionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val data = res.data
+            if (res.resultCode == RESULT_OK && data != null) {
+                TranslatorForegroundService.start(this, res.resultCode, data, pendingOcr, pendingAudio)
+            } else {
+                toast("Se canceló el permiso de captura")
+                syncSwitches()
+            }
+        }
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            refreshStatus()
+            if (result[Manifest.permission.RECORD_AUDIO] == true && switchAudio.isChecked) {
+                onModesChanged()
+            } else if (switchAudio.isChecked && !PermissionUtils.hasRecordAudio(this)) {
+                toast("Sin permiso de audio no se puede capturar el sonido interno")
+                syncSwitches()
+            }
+        }
+
+    private val modelPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri != null) importModel(uri)
+        }
+
+    // ---------------------------------------------------------------- ciclo de vida
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContentView(R.layout.activity_main)
+        prefs = Prefs(this)
+        modelStore = WhisperModelStore(this)
+
+        val root = requireViewById<android.view.View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        statusOverlay = requireViewById(R.id.statusOverlay)
+        statusAccessibility = requireViewById(R.id.statusAccessibility)
+        statusMlKit = requireViewById(R.id.statusMlKit)
+        labelMlKit = requireViewById(R.id.labelMlKit)
+        statusWhisper = requireViewById(R.id.statusWhisper)
+        labelWhisper = requireViewById(R.id.labelWhisper)
+        statusAudio = requireViewById(R.id.statusAudio)
+        switchOcr = requireViewById(R.id.switchOcr)
+        switchAudio = requireViewById(R.id.switchAudio)
+        switchJpLine = requireViewById(R.id.switchJpLine)
+        textStatus = requireViewById(R.id.textStatus)
+        btnWhisper = requireViewById(R.id.btnWhisper)
+
+        requireViewById<Button>(R.id.btnOverlay).setOnClickListener { openOverlaySettings() }
+        requireViewById<Button>(R.id.btnAccessibility).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        requireViewById<Button>(R.id.btnMlKit).setOnClickListener {
+            uiScope.launch {
+                if (!translator.ensureModel()) toast("No se pudo descargar. Revisa la conexión (solo es necesaria una vez).")
+            }
+        }
+        btnWhisper.setOnClickListener {
+            if (!importing) modelPicker.launch(arrayOf("*/*"))
+        }
+        requireViewById<Button>(R.id.btnAudio).setOnClickListener { requestRuntimePermissions() }
+        requireViewById<Button>(R.id.btnStop).setOnClickListener {
+            if (AppState.serviceRunning.value) TranslatorForegroundService.stop(this)
+        }
+
+        switchJpLine.isChecked = prefs.showJapaneseLine
+        switchJpLine.setOnCheckedChangeListener { _, checked -> prefs.showJapaneseLine = checked }
+
+        val listener = CompoundButton.OnCheckedChangeListener { _, _ ->
+            if (!syncing) onModesChanged()
+        }
+        switchOcr.setOnCheckedChangeListener(listener)
+        switchAudio.setOnCheckedChangeListener(listener)
+
+        uiScope.launch {
+            combine(
+                AppState.serviceRunning,
+                AppState.ocrActive,
+                AppState.audioActive,
+                AppState.paused
+            ) { running, o, a, p -> listOf(running, o, a, p) }
+                .collect { syncSwitches() }
+        }
+        uiScope.launch { translator.state.collect { refreshStatus() } }
+        uiScope.launch { AppState.accessibilityConnected.collect { refreshStatus() } }
+        uiScope.launch {
+            AppState.lastMessage.collect { msg ->
+                if (msg != null) {
+                    toast(msg)
+                    AppState.lastMessage.value = null
+                }
+            }
+        }
+
+        if (!PermissionUtils.hasNotifications(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+        uiScope.launch { translator.refreshState() }
+    }
+
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- modos
+
+    private fun onModesChanged() {
+        val ocrOn = switchOcr.isChecked
+        val audioOn = switchAudio.isChecked
+
+        if ((ocrOn || audioOn) && !PermissionUtils.canDrawOverlays(this)) {
+            toast("Primero concede el permiso de superposición")
+            openOverlaySettings()
+            syncSwitches()
+            return
+        }
+        if (audioOn && !PermissionUtils.hasRecordAudio(this)) {
+            requestRuntimePermissions()
+            return // se reintenta en el callback de permisos
+        }
+        if (audioOn && modelStore.find() == null) {
+            toast("Elige primero el archivo .bin de Whisper")
+            syncSwitches()
+            return
+        }
+        if ((ocrOn || audioOn) && !translator.isReady) {
+            toast("Descargando el modelo de traducción JA→ES…")
+            uiScope.launch { translator.ensureModel() }
+        }
+
+        if (AppState.serviceRunning.value) {
+            TranslatorForegroundService.updateModes(this, ocrOn, audioOn)
+            return
+        }
+        if (!ocrOn && !audioOn) return
+
+        pendingOcr = ocrOn
+        pendingAudio = audioOn
+        val mpm = systemService<MediaProjectionManager>()
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Fuerza "pantalla completa": las coordenadas del OCR coinciden con la pantalla real.
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        projectionLauncher.launch(intent)
+    }
+
+    private fun syncSwitches() {
+        syncing = true
+        val running = AppState.serviceRunning.value
+        switchOcr.isChecked = running && AppState.ocrActive.value
+        switchAudio.isChecked = running && AppState.audioActive.value
+        syncing = false
+        refreshStatus()
+    }
+
+    // ---------------------------------------------------------------- permisos y estado
+
+    private fun requestRuntimePermissions() {
+        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms += Manifest.permission.POST_NOTIFICATIONS
+        }
+        permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    private fun openOverlaySettings() {
+        startActivity(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+        )
+    }
+
+    private fun importModel(uri: Uri) {
+        importing = true
+        btnWhisper.isEnabled = false
+        labelWhisper.text = "3b. Copiando modelo… (puede tardar)"
+        uiScope.launch {
+            val result = modelStore.importFrom(uri)
+            importing = false
+            btnWhisper.isEnabled = true
+            result.onSuccess { toast("Modelo listo: ${it.displayName}") }
+                .onFailure { toast(it.message ?: "No se pudo importar el modelo") }
+            refreshStatus()
+        }
+    }
+
+    private fun refreshStatus() {
+        setStatus(statusOverlay, PermissionUtils.canDrawOverlays(this))
+        setStatus(statusAccessibility, PermissionUtils.isAccessibilityEnabled(this))
+        setStatus(
+            statusAudio,
+            PermissionUtils.hasRecordAudio(this) && PermissionUtils.hasNotifications(this)
+        )
+
+        when (translator.state.value) {
+            ModelState.READY -> {
+                setStatus(statusMlKit, true)
+                labelMlKit.text = "3. Traducción JA → ES (offline, lista)"
+            }
+            ModelState.DOWNLOADING -> {
+                statusMlKit.text = "…"
+                statusMlKit.setTextColor(Color.GRAY)
+                labelMlKit.text = "3. Descargando modelo JA → ES…"
+            }
+            ModelState.ERROR -> {
+                setStatus(statusMlKit, false)
+                labelMlKit.text = "3. Error al descargar JA → ES (reintentar)"
+            }
+            else -> {
+                setStatus(statusMlKit, false)
+                labelMlKit.text = "3. Modelo de traducción JA → ES"
+            }
+        }
+
+        if (!importing) {
+            val model = modelStore.find()
+            setStatus(statusWhisper, model != null)
+            labelWhisper.text = if (model != null) {
+                "3b. Whisper: ${model.displayName} (${model.sizeMb} MB)"
+            } else {
+                "3b. Modelo Whisper (.bin) no encontrado"
+            }
+        }
+
+        val ext = modelStore.externalDir?.absolutePath ?: "(no disponible)"
+        val running = AppState.serviceRunning.value
+        textStatus.text = buildString {
+            append(if (running) "Servicio: activo" else "Servicio: detenido")
+            if (running && AppState.paused.value) append(" (en pausa)")
+            append("\n\nTambién puedes copiar el modelo por USB a:\n")
+            append(ext).append('/').append(WhisperModelStore.PREFERRED_NAME)
+        }
+    }
+
+    private fun setStatus(view: TextView, ok: Boolean) {
+        view.text = if (ok) "✓" else "✗"
+        view.setTextColor(ContextCompat.getColor(this, if (ok) R.color.ok else R.color.bad))
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/bubbleMain"
+        style="@style/BubbleButton"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:background="@drawable/bg_bubble"
+        android:text="訳"
+        android:textSize="22sp" />
+
+    <LinearLayout
+        android:id="@+id/bubbleActions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView android:id="@+id/bubblePause" style="@style/BubbleButton" android:text="⏸" />
+        <TextView android:id="@+id/bubbleScan" style="@style/BubbleButton" android:text="⟳" />
+        <TextView android:id="@+id/bubbleClose" style="@style/BubbleButton" android:text="✕" />
+    </LinearLayout>
+</LinearLayout>

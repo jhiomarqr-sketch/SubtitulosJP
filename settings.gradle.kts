@@ -12,5 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SubtitulosJP"
+
+rootProject.name = "JPLiveTranslator"
 include(":app")

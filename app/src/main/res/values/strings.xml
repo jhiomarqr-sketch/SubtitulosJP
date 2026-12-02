@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Subtítulos JP→ES</string>
+    <string name="app_name">JP Live Translator</string>
+    <string name="accessibility_label">JP Live Translator · detección de scroll</string>
+    <string name="accessibility_description">Detecta cuándo dejas de deslizar la pantalla para traducir automáticamente el texto japonés visible al español. No lee ni guarda el contenido de las apps: solo recibe el aviso de que hubo un desplazamiento.</string>
+    <string name="notif_channel_name">Traductor en ejecución</string>
+    <string name="notif_title">JP Live Translator activo</string>
+    <string name="notif_paused">En pausa</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_resume">Reanudar</string>
+    <string name="action_stop">Detener</string>
 </resources>

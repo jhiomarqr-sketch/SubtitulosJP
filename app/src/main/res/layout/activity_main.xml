@@ -1,75 +1,139 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="20dp">
 
         <TextView
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Subtítulos en vivo: japonés → español"
-            android:textSize="22sp"
+            android:text="@string/app_name"
+            android:textAppearance="?attr/textAppearanceHeadlineMedium"
             android:textStyle="bold" />
 
         <TextView
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Sigue los pasos en orden. Los pasos 1 y 2 solo se hacen la primera vez."
-            android:textSize="14sp" />
+            android:layout_marginBottom="16dp"
+            android:text="Japonés → Español · 100 % en el dispositivo"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
 
-        <Button
-            android:id="@+id/btnPerms"
+        <!-- ============ Permisos ============ -->
+        <com.google.android.material.card.MaterialCardView
+            style="?attr/materialCardViewOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="1. Dar permisos" />
+            android:layout_marginBottom="16dp">
 
-        <Button
-            android:id="@+id/btnModels"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="2. Descargar modelos (usa Wi-Fi, ~80 MB)" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="100"
-            android:visibility="gone" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:text="Permisos y modelos"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
 
-        <Button
-            android:id="@+id/btnStart"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="3. Iniciar subtítulos" />
+                <!-- 1. Superposición -->
+                <LinearLayout style="@style/PermRow">
+                    <TextView android:id="@+id/statusOverlay" style="@style/PermStatus" />
+                    <TextView style="@style/PermLabel" android:text="1. Mostrar sobre otras apps" />
+                    <Button android:id="@+id/btnOverlay" style="@style/PermButton" android:text="Conceder" />
+                </LinearLayout>
 
-        <Button
-            android:id="@+id/btnStop"
+                <!-- 2. Accesibilidad -->
+                <LinearLayout style="@style/PermRow">
+                    <TextView android:id="@+id/statusAccessibility" style="@style/PermStatus" />
+                    <TextView style="@style/PermLabel" android:text="2. Servicio de accesibilidad (scroll)" />
+                    <Button android:id="@+id/btnAccessibility" style="@style/PermButton" android:text="Abrir" />
+                </LinearLayout>
+
+                <!-- 3a. Modelo ML Kit -->
+                <LinearLayout style="@style/PermRow">
+                    <TextView android:id="@+id/statusMlKit" style="@style/PermStatus" />
+                    <TextView android:id="@+id/labelMlKit" style="@style/PermLabel" android:text="3. Modelo de traducción JA → ES" />
+                    <Button android:id="@+id/btnMlKit" style="@style/PermButton" android:text="Descargar" />
+                </LinearLayout>
+
+                <!-- 3b. Modelo Whisper -->
+                <LinearLayout style="@style/PermRow">
+                    <TextView android:id="@+id/statusWhisper" style="@style/PermStatus" />
+                    <TextView android:id="@+id/labelWhisper" style="@style/PermLabel" android:text="3b. Modelo Whisper (.bin)" />
+                    <Button android:id="@+id/btnWhisper" style="@style/PermButton" android:text="Elegir" />
+                </LinearLayout>
+
+                <!-- Extra: audio + notificaciones -->
+                <LinearLayout style="@style/PermRow">
+                    <TextView android:id="@+id/statusAudio" style="@style/PermStatus" />
+                    <TextView style="@style/PermLabel" android:text="Audio interno y notificaciones" />
+                    <Button android:id="@+id/btnAudio" style="@style/PermButton" android:text="Conceder" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- ============ Modos ============ -->
+        <com.google.android.material.card.MaterialCardView
+            style="?attr/materialCardViewOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Detener" />
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Modos"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchOcr"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Modo 1 · Traducir pantalla al deslizar" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAudio"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Modo 2 · Subtítulos de audio interno" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchJpLine"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Mostrar línea en japonés en los subtítulos" />
+
+                <Button
+                    android:id="@+id/btnStop"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Detener servicio" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <TextView
-            android:id="@+id/status"
+            android:id="@+id/textStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:textSize="16sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="Consejos:\n• Cuando Android pregunte qué compartir, elige «Pantalla completa».\n• Arrastra la burbuja de subtítulos para moverla.\n• Funciona mejor con diálogo claro; la música fuerte confunde al reconocimiento."
-            android:textSize="13sp" />
+            android:textAppearance="?attr/textAppearanceBodySmall" />
     </LinearLayout>
 </ScrollView>
