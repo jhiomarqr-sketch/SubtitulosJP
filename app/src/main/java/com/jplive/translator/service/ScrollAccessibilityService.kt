@@ -1,6 +1,8 @@
 package com.jplive.translator.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.SharedPreferences
+import com.jplive.translator.util.Prefs
 import android.view.accessibility.AccessibilityEvent
 import com.jplive.translator.util.AppState
 import kotlinx.coroutines.CoroutineScope
@@ -46,15 +48,36 @@ class ScrollAccessibilityService : AccessibilityService() {
     private var settleJob: Job? = null
     private var scrolling = false
 
+    private lateinit var prefs: Prefs
+    private var bridge: TranslateBridge? = null
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Prefs.KEY_BRIDGE) applyBridge()
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppState.accessibilityConnected.value = true
+        prefs = Prefs(this)
+        prefs.registerListener(prefsListener)
+        applyBridge()
+    }
+
+    /** Activa/desactiva el Modo 3 (puente con Google Traductor) según los ajustes. */
+    private fun applyBridge() {
+        if (prefs.bridgeEnabled) {
+            if (bridge == null) bridge = TranslateBridge(this, prefs).also { it.start() }
+        } else {
+            bridge?.stop()
+            bridge = null
+        }
+        AppState.bridgeActive.value = bridge != null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val pkg = event.packageName?.toString()
         if (pkg == packageName || pkg == "com.android.systemui") return
+        bridge?.onEvent(event)
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> onScroll()
@@ -85,6 +108,10 @@ class ScrollAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (::prefs.isInitialized) prefs.unregisterListener(prefsListener)
+        bridge?.stop()
+        bridge = null
+        AppState.bridgeActive.value = false
         AppState.accessibilityConnected.value = false
         scope.cancel()
         super.onDestroy()

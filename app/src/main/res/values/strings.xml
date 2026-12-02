@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">JP Precision Translator</string>
     <string name="accessibility_label">JP Precision Translator · detección de scroll</string>
-    <string name="accessibility_description">Detecta cuándo dejas de deslizar la pantalla para traducir automáticamente el texto japonés visible al español. No lee ni guarda el contenido de las apps: solo recibe el aviso de que hubo un desplazamiento.</string>
+    <string name="accessibility_description">Detecta cuándo dejas de deslizar la pantalla para traducir el texto japonés visible al español. En el Modo 3 lee únicamente el texto que muestra Google Traductor para presentarlo como subtítulos. No guarda ni envía nada.</string>
     <string name="notif_channel_name">Traductor en ejecución</string>
     <string name="notif_title">JP Precision Translator activo</string>
     <string name="notif_paused">En pausa</string>

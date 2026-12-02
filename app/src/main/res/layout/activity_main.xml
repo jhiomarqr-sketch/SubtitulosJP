@@ -122,6 +122,34 @@
                     android:text="Modo 2 · Subtítulos de audio interno" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchBridge"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Modo 3 · Subtítulos desde Google Traductor (experimental)" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnOpenTranslate"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Abrir Google Traductor" />
+
+                    <Button
+                        android:id="@+id/btnBridgeDump"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Copiar diagnóstico" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchPrecision"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

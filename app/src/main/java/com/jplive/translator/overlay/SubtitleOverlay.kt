@@ -26,7 +26,12 @@ import kotlin.math.abs
  * Anclada por abajo: al llegar más líneas crece hacia arriba, como un chat.
  * Arrastrable verticalmente.
  */
-class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
+class SubtitleOverlay(
+    private val context: Context,
+    private val prefs: Prefs,
+    /** TYPE_APPLICATION_OVERLAY (servicio) o TYPE_ACCESSIBILITY_OVERLAY (puente con Google Traductor). */
+    private val windowType: Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+) {
 
     /** refining = traducción rápida provisional, a la espera de la de alta precisión. */
     private class Entry(val id: Long, val ja: String, var es: String, var refining: Boolean, var stats: String = "")
@@ -57,7 +62,7 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
         val v = inflater.inflate(R.layout.overlay_subtitle, null)
         val width = (minOf(screen.width, screen.height) * 0.94f).toInt()
             .coerceAtLeast((screen.width * 0.6f).toInt())
-        val p = OverlayParams.touchableFloating(width, WindowManager.LayoutParams.WRAP_CONTENT).apply {
+        val p = OverlayParams.touchableFloating(width, WindowManager.LayoutParams.WRAP_CONTENT, windowType).apply {
             gravity = Gravity.BOTTOM or Gravity.START
             x = (screen.width - width) / 2
             // y = distancia desde el borde inferior de la pantalla
@@ -141,6 +146,25 @@ class SubtitleOverlay(private val context: Context, private val prefs: Prefs) {
         renderLines()
         main.removeCallbacks(autoHide)
         main.postDelayed(autoHide, AUTO_HIDE_MS)
+    }
+
+    /**
+     * Sustituye todo el historial (lo usa el puente con Google Traductor, cuyo texto
+     * se va corrigiendo mientras la persona habla).
+     */
+    fun replaceAll(lines: List<Pair<String, String>>) {
+        if (root == null) return
+        val max = prefs.subtitleLines.coerceIn(1, MAX_LINES)
+        history.clear()
+        lines.takeLast(max).forEach { (ja, es) ->
+            history.addLast(Entry(nextId++, ja, es.ifBlank { "…" }, refining = es.isBlank()))
+        }
+        infoText = null
+        renderLines()
+        updateStatus()
+        updateVisibility()
+        main.removeCallbacks(autoHide)
+        if (history.isNotEmpty()) main.postDelayed(autoHide, AUTO_HIDE_MS)
     }
 
     /** Mensaje informativo pequeño (p. ej. "Cargando Whisper…"). null = ocultar. */

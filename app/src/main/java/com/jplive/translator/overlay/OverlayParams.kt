@@ -49,11 +49,15 @@ object OverlayParams {
     }
 
     /** Ventana pequeña que sí recibe toques (arrastre) pero nunca el foco/teclado. */
-    fun touchableFloating(width: Int, height: Int): WindowManager.LayoutParams =
+    fun touchableFloating(
+        width: Int,
+        height: Int,
+        type: Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    ): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
             width,
             height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or

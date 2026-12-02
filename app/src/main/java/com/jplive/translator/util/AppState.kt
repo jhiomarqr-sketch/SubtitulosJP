@@ -10,4 +10,7 @@ object AppState {
     val paused = MutableStateFlow(false)
     val accessibilityConnected = MutableStateFlow(false)
     val lastMessage = MutableStateFlow<String?>(null)
+    val bridgeActive = MutableStateFlow(false)
+    /** Última lectura de la ventana de Google Traductor (para diagnóstico). */
+    val bridgeDump = MutableStateFlow("")
 }

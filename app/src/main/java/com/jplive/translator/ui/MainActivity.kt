@@ -144,6 +144,7 @@ class MainActivity : AppCompatActivity() {
             if (!importing) showModelDialog(llmModels = true)
         }
         setupTuning()
+        setupBridge()
         val switchPrecision = requireViewById<CompoundButton>(R.id.switchPrecision)
         switchPrecision.isChecked = prefs.precisionMode
         switchPrecision.setOnCheckedChangeListener { _, checked ->
@@ -321,6 +322,37 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cerrar", null)
             .show()
+    }
+
+    /** Modo 3: puente con la Traducción instantánea de Google Traductor. */
+    private fun setupBridge() {
+        val sw = requireViewById<CompoundButton>(R.id.switchBridge)
+        sw.isChecked = prefs.bridgeEnabled
+        sw.setOnCheckedChangeListener { _, checked ->
+            if (checked && !PermissionUtils.isAccessibilityEnabled(this)) {
+                toast("El Modo 3 necesita el servicio de accesibilidad activado")
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            prefs.bridgeEnabled = checked
+            if (checked) {
+                toast("Abre Google Traductor → Traducción instantánea → Solo texto → Iniciar. " +
+                    "Ponlo en ventana emergente o pantalla dividida.")
+            }
+        }
+        requireViewById<Button>(R.id.btnOpenTranslate).setOnClickListener {
+            val i = packageManager.getLaunchIntentForPackage("com.google.android.apps.translate")
+            if (i != null) startActivity(i) else toast("Google Traductor no está instalado")
+        }
+        requireViewById<Button>(R.id.btnBridgeDump).setOnClickListener {
+            val dump = AppState.bridgeDump.value
+            if (dump.isEmpty()) {
+                toast("Aún no se ha leído Google Traductor: activa el Modo 3 y úsalo unos segundos")
+            } else {
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("diagnostico", dump))
+                toast("Diagnóstico copiado: pégalo en el chat con Claude")
+            }
+        }
     }
 
     /** Ajustes de precisión/pruebas: VAD, contexto del LLM y tiempos. */

@@ -1,6 +1,7 @@
 package com.jplive.translator.util
 
 import android.content.Context
+import android.content.SharedPreferences
 
 class Prefs(context: Context) {
     private val sp = context.applicationContext
@@ -60,6 +61,17 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_IGNORE_BABBLE, true)
         set(v) = sp.edit().putBoolean(KEY_IGNORE_BABBLE, v).apply()
 
+    /** Modo 3: puente con la Traducción instantánea de Google Traductor. */
+    var bridgeEnabled: Boolean
+        get() = sp.getBoolean(KEY_BRIDGE, false)
+        set(v) = sp.edit().putBoolean(KEY_BRIDGE, v).apply()
+
+    fun registerListener(l: SharedPreferences.OnSharedPreferenceChangeListener) =
+        sp.registerOnSharedPreferenceChangeListener(l)
+
+    fun unregisterListener(l: SharedPreferences.OnSharedPreferenceChangeListener) =
+        sp.unregisterOnSharedPreferenceChangeListener(l)
+
     var bubbleX: Int
         get() = sp.getInt(KEY_BUBBLE_X, 0)
         set(v) = sp.edit().putInt(KEY_BUBBLE_X, v).apply()
@@ -68,7 +80,7 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_BUBBLE_Y, 300)
         set(v) = sp.edit().putInt(KEY_BUBBLE_Y, v).apply()
 
-    private companion object {
+    companion object {
         const val KEY_JP_LINE = "show_jp_line"
         const val KEY_SUB_BOTTOM = "subtitle_bottom"
         const val KEY_SUB_LINES = "subtitle_lines"
@@ -80,6 +92,7 @@ class Prefs(context: Context) {
         const val KEY_TIMINGS = "show_timings"
         const val KEY_HIDE_SOUNDS = "hide_sounds"
         const val KEY_IGNORE_BABBLE = "ignore_babble"
+        const val KEY_BRIDGE = "bridge_enabled"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
     }
