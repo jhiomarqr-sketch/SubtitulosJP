@@ -59,9 +59,10 @@ class LlmTranslationEngine private constructor(
         val body = buildString {
             if (history.isNotEmpty()) {
                 append("Previous lines (context only, do NOT translate them again):\n")
-                for (h in history) {
+                // Solo la última incluye su traducción: menos tokens = más rápido.
+                history.forEachIndexed { i, h ->
                     append("JA: ").append(h.japanese).append('\n')
-                    append("ES: ").append(h.spanish).append('\n')
+                    if (i == history.lastIndex) append("ES: ").append(h.spanish).append('\n')
                 }
                 append('\n')
             }
@@ -120,7 +121,10 @@ class LlmTranslationEngine private constructor(
                 "preserving its meaning, tone, register (casual, polite, rude), emotion and " +
                 "speaker intent. Use the previous lines only as context to resolve omitted " +
                 "subjects, pronouns, names and references. Do not add, omit, explain, soften " +
-                "or censor anything. Keep proper names as they are. Output ONLY the Spanish " +
+                "or censor anything. Keep proper names as they are. Japanese onomatopoeia and " +
+                "interjections (e.g. ああ, えっ, ふふ, はぁ, ドキドキ, ぎゅっ) must be rendered as their " +
+                "natural Spanish equivalent (¡Ah!, ¿Eh?, risas, suspiro…) or omitted if they add " +
+                "nothing; never translate them literally as words. Output ONLY the Spanish " +
                 "translation of the current line, on a single line."
 
         // Plantilla oficial de TranslateGemma (dos líneas en blanco antes del texto).

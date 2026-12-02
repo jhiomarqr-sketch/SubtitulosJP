@@ -329,6 +329,10 @@ class MainActivity : AppCompatActivity() {
         silero.isChecked = prefs.useSileroVad
         silero.setOnCheckedChangeListener { _, c -> prefs.useSileroVad = c; appliesOnRestart() }
 
+        val sounds = requireViewById<CompoundButton>(R.id.switchHideSounds)
+        sounds.isChecked = prefs.hideSounds
+        sounds.setOnCheckedChangeListener { _, c -> prefs.hideSounds = c; appliesOnRestart() }
+
         val timings = requireViewById<CompoundButton>(R.id.switchTimings)
         timings.isChecked = prefs.showTimings
         timings.setOnCheckedChangeListener { _, c -> prefs.showTimings = c }

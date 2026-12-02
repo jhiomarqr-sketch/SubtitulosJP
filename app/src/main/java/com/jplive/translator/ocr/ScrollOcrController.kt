@@ -7,6 +7,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.jplive.translator.engine.HistoryLine
+import com.jplive.translator.engine.Onomatopoeia
 import com.jplive.translator.engine.TranslationEngine
 import com.jplive.translator.overlay.TranslatedBlock
 import com.jplive.translator.overlay.TranslationOverlay
@@ -119,6 +120,11 @@ class ScrollOcrController(
         val history = ArrayList<HistoryLine>()
         for (i in blocks.indices) {
             currentCoroutineContext().ensureActive()
+            if (Onomatopoeia.isOnlySound(blocks[i].text)) {
+                shown[i] = TranslatedBlock(blocks[i].rect, Onomatopoeia.describe(blocks[i].text), refining = false)
+                overlay.show(shown.toList())
+                continue
+            }
             val es = try {
                 precise.translate(blocks[i].text, history.takeLast(2))
             } catch (e: Exception) {

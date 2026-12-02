@@ -42,13 +42,18 @@ class Prefs(context: Context) {
 
     /** Frases previas que recibe el traductor LLM como contexto (0–3). */
     var llmContextLines: Int
-        get() = sp.getInt(KEY_LLM_CTX, 3)
+        get() = sp.getInt(KEY_LLM_CTX, 2)
         set(v) = sp.edit().putInt(KEY_LLM_CTX, v).apply()
 
     /** Muestra bajo cada subtítulo los tiempos de ASR y traducción (modo pruebas). */
     var showTimings: Boolean
         get() = sp.getBoolean(KEY_TIMINGS, false)
         set(v) = sp.edit().putBoolean(KEY_TIMINGS, v).apply()
+
+    /** Ocultar frases que son solo sonidos (risas, suspiros, jadeos) en vez de describirlas. */
+    var hideSounds: Boolean
+        get() = sp.getBoolean(KEY_HIDE_SOUNDS, false)
+        set(v) = sp.edit().putBoolean(KEY_HIDE_SOUNDS, v).apply()
 
     var bubbleX: Int
         get() = sp.getInt(KEY_BUBBLE_X, 0)
@@ -68,6 +73,7 @@ class Prefs(context: Context) {
         const val KEY_SILERO = "vad_silero"
         const val KEY_LLM_CTX = "llm_context_lines"
         const val KEY_TIMINGS = "show_timings"
+        const val KEY_HIDE_SOUNDS = "hide_sounds"
         const val KEY_BUBBLE_X = "bubble_x"
         const val KEY_BUBBLE_Y = "bubble_y"
     }

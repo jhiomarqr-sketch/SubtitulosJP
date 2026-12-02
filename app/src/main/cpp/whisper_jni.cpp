@@ -118,7 +118,7 @@ Java_com_jplive_translator_whisper_WhisperNative_nativeTranscribe(
     whisper_full_params p = whisper_full_default_params(
             precise ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     if (precise) {
-        p.beam_search.beam_size = 4;
+        p.beam_search.beam_size = 2;  // 2 haces: casi toda la mejora con la mitad de coste
     }
     p.n_threads        = std::max(1, static_cast<int>(nThreads));
     p.language         = "ja";

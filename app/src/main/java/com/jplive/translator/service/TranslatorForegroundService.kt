@@ -325,7 +325,7 @@ class TranslatorForegroundService : Service() {
             val vad = VadConfig(
                 threshold = prefs.vadThreshold,
                 pauseMs = prefs.vadPauseMs,
-                maxSegmentMs = if (preciseMode) 8000 else 5000
+                maxSegmentMs = if (preciseMode) 6000 else 5000
             )
 
             val pipeline = AudioSubtitlePipeline(
@@ -337,7 +337,8 @@ class TranslatorForegroundService : Service() {
                 quick = quickEngine,
                 precise = llmEngine,
                 subtitles = subs,
-                preciseAsr = preciseMode
+                preciseAsr = preciseMode,
+                hideSounds = prefs.hideSounds
             ) { msg ->
                 toast(msg)
                 disableAudio()

@@ -34,7 +34,13 @@ class WhisperEngine private constructor(
         // audio_ctx proporcional a la duración: acelera mucho el encoder
         // (1500 = ventana completa de 30 s).
         val seconds = input.size / 16_000.0
-        val audioCtx = if (precise) 0 else (ceil(seconds * 50.0).toInt() + 64).coerceIn(MIN_AUDIO_CTX, 1500)
+        // Ventana proporcional a la duración (1500 = 30 s completos, muy lento en móvil).
+        // En modo preciso se deja más margen para no perder el final de la frase.
+        val audioCtx = if (precise) {
+            (ceil(seconds * 50.0).toInt() + 192).coerceIn(PRECISE_MIN_AUDIO_CTX, 1500)
+        } else {
+            (ceil(seconds * 50.0).toInt() + 64).coerceIn(MIN_AUDIO_CTX, 1500)
+        }
 
         lock.withLock {
             if (closed.get() || handle == 0L) return@withContext ""
@@ -64,6 +70,7 @@ class WhisperEngine private constructor(
         private const val TAG = "WhisperEngine"
         private const val MIN_SAMPLES = 16_000 + 1_600 // 1.1 s
         private const val MIN_AUDIO_CTX = 384
+        private const val PRECISE_MIN_AUDIO_CTX = 640
         private const val NO_SPEECH_THOLD = 0.6f
         private const val MAX_PROMPT_CHARS = 60
 

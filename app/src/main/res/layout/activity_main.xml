@@ -189,6 +189,12 @@
                     android:layout_height="wrap_content"
                     android:text="Silero VAD (detecta voz real; apagado = energía)" />
 
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchHideSounds"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Ocultar sonidos (risas, suspiros, jadeos)" />
+
                 <TextView android:id="@+id/labelPause" style="@style/SeekLabel" />
                 <SeekBar android:id="@+id/seekPause" android:layout_width="match_parent" android:layout_height="wrap_content" />
 

@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.jplive.translator.engine.AsrEngine
 import com.jplive.translator.engine.HistoryLine
+import com.jplive.translator.engine.Onomatopoeia
 import com.jplive.translator.engine.TranslationEngine
 import com.jplive.translator.overlay.SubtitleOverlay
 import com.jplive.translator.util.AppState
@@ -39,6 +40,8 @@ class AudioSubtitlePipeline(
     private val precise: TranslationEngine?,
     private val subtitles: SubtitleOverlay,
     private val preciseAsr: Boolean,
+    /** true = ocultar frases que solo son sonidos (risas, suspiros…); false = describirlas. */
+    private val hideSounds: Boolean,
     private val onFatalError: (String) -> Unit
 ) {
     private class RefineJob(val lineId: Long, val japanese: String, val quick: String, val asrStats: String)
@@ -104,6 +107,16 @@ class AudioSubtitlePipeline(
                 continue
             }
             lastJapanese = ja
+
+            // Solo sonidos vocales (「ふふっ」「はぁ」「あぁっ」): no se traducen literalmente.
+            if (Onomatopoeia.isOnlySound(ja)) {
+                val left = pending.decrementAndGet()
+                withContext(Dispatchers.Main) {
+                    subtitles.setPending(left)
+                    if (!hideSounds) subtitles.addLine(ja, Onomatopoeia.describe(ja))
+                }
+                continue
+            }
 
             val t1 = SystemClock.elapsedRealtime()
             val fast = quick.translate(ja)
